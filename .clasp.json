@@ -32,6 +32,7 @@
     "FollowUpReminder/TestCore.gs",
     "AttachmentCleaner/appsscript.json",
     "AttachmentCleaner/Code.gs",
+    "AttachmentCleaner/MediaToPhotos.gs",
     "AttachmentCleaner/Rollback.gs"
   ]
 }

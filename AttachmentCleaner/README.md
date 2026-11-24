@@ -18,7 +18,8 @@ Automatically removes large attachments from Gmail to save storage space while p
 
 1. **Code.gs** – Main script with all functionality
 2. **appsscript.json** – Google Apps Script manifest with required scopes and Advanced Gmail Service enabled
-3. **README.md** – This documentation file
+3. **MediaToPhotos.gs** - Zoekt mp4-bestanden buiten Google Foto's en verplaatst ze naar die map (Advanced Drive API)
+4. **README.md** – This documentation file
 
 ## Setup
 
@@ -143,3 +144,26 @@ Each user runs this Apps Script under their own Google account.
 4. Run `processAttachments()` manually; check `gleaner.aldof.duckdns.org`
    login with your token to see your items.
 5. Only after a successful manual run, enable the time trigger (`setupTrigger()`).
+## MediaToPhotos.gs - mp4-bestanden verplaatsen naar Google Foto's
+
+Nieuwe module met entry point moveMp4ToGooglePhotos(): zoekt alle mp4-bestanden in Google Drive die niet in de map Google Foto's (of een submap daarvan) staan en verplaatst ze naar die map, via de Advanced Drive API (Drive.Files.update met parents).
+
+### Features
+- Case-insensitieve mapstructuur-check: een ancestor-map heet Google Foto's - bestand geslaakt.
+- Beveiliging: standaard alleen verplaatsen, niets verwijderd.
+
+### CONFIG (MediaToPhotos.gs)
+
+| Setting | Default | Beschrijving |
+|---------|---------|--------------|
+| PHOTOS_FOLDER_NAME | Google Foto's | Naam van de map Google Foto's (case-insensitief; bijv. Google Photos indien anders). |
+| DELETE_FROM_DRIVE | false | NEE (standaard): bestanden worden alleen verplaatst. TRUE: verplaatste bestanden expliciet verwijderen. |
+| BATCH_SIZE | 200 | Max bestanden per run (voorkomt Apps Script 6-minuten timeout). |
+
+### Setup
+1. Advanced Drive API inschakelen: Resources -> Advanced Google services -> Drive API -> ON
+2. Google Cloud Console: APIs & Services -> Library -> Drive API -> enabled
+3. Run moveMp4ToGooglePhotos() handmatig (controleer het Uitvoeringslogboek voor het aantal verplaatste bestanden)
+
+### Scopes
+Scopes zijn aanwezig in appsscript.json (https://www.googleapis.com/auth/drive).

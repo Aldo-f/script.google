@@ -7,7 +7,7 @@
  * Automatically removes large attachments from Gmail to save storage space,
  * while preserving the email message itself (original date, sender, recipients,
  * formatting, and text). All attachments are first safely backed up to a
- * dedicated folder on Google Drive.
+ * dedicated folder on Gleaner.
  *
  * SETUP:
  *   1. script.google.com → New project → paste this file
@@ -36,7 +36,7 @@ const CONFIG = {
     return `has:attachment larger:${this.MIN_ATTACHMENT_SIZE_MB}M older_than:${this.OLDER_THAN}`;
   },
 
-  /** Name of the Google Drive folder where attachments will be backed up. */
+  /** Name of the Gleaner folder where attachments will be backed up. */
   DRIVE_FOLDER_NAME: 'Gmail Bijlagen Backup',
 
   /** Optional: direct ID of a Drive folder. If set, takes precedence over DRIVE_FOLDER_NAME. */
@@ -63,14 +63,14 @@ const CONFIG = {
   /** Gleaner webhook endpoint (multi-user). */
   WEBHOOK_URL: 'https://gleaner.aldof.duckdns.org/webhook/gmail-attachments',
 
-  /** Flag: use the self-hosted Gleaner webhook instead of Google Drive. */
+  /** Flag: use the self-hosted Gleaner webhook instead of Gleaner. */
   USE_WEBHOOK: true,
 };
 
 // ─── DRIVE INTEGRATION ────────────────────────────────────────────────────────
 
 /**
- * Returns the Google Drive folder used for attachment backups.
+ * Returns the Gleaner folder used for attachment backups.
  * If DRIVE_FOLDER_ID is set, looks up that folder directly.
  * Otherwise, looks up (or creates) a folder by DRIVE_FOLDER_NAME.
  *
@@ -277,7 +277,7 @@ function decodeRawMessage_(rawMessage) {
   }
 }
 
-function stripAttachmentsFromRaw_(rawMessage, attachmentNames) {
+function stripAttachmentsFromRaw_(rawMessage, attachmentNames, downloadUrl) {
   // Gmail API returns raw messages as base64url-encoded RFC 2822 message.
   const decoded = decodeRawMessage_(rawMessage);
   const messageString = Utilities.newBlob(decoded).getDataAsString();
@@ -304,7 +304,7 @@ function stripAttachmentsFromRaw_(rawMessage, attachmentNames) {
   const parts = body.split('--' + boundary);
 
   const keptParts = [];
-  const attachmentNote = buildAttachmentNote_(attachmentNames);
+  const attachmentNote = buildAttachmentNote_(attachmentNames, downloadUrl);
 
   for (const part of parts) {
     if (part.trim() === '' || part.trim() === '--') continue;
@@ -358,11 +358,16 @@ function stripAttachmentsFromRaw_(rawMessage, attachmentNames) {
  * @param {string[]} attachmentNames
  * @returns {string} HTML + plain text note
  */
-function buildAttachmentNote_(attachmentNames) {
-  const lines = ['Met bijlage(n) weggehaald en opgeslagen in Google Drive:'];
+function buildAttachmentNote_(attachmentNames, downloadUrl) {
+  const lines = ['Met bijlage(n) weggehaald en opgeslagen in Gleaner:'];
   attachmentNames.forEach(name => {
-    lines.push('[Bijlage "' + name + '" verwijderd en opgeslagen in Google Drive]');
+    lines.push('[Bijlage "' + name + '" verwijderd en opgeslagen in Gleaner]');
   });
+  if (downloadUrl) {
+    lines.push('');
+    lines.push('Download (link verloopt niet):');
+    lines.push(downloadUrl);
+  }
   return lines.join('\n');
 }
 
@@ -490,7 +495,7 @@ function ensureBase64UrlEncoded_(rawMessage) {
 /**
  * Processes emails with large attachments:
  *   1. Finds emails matching the SEARCH_QUERY
- *   2. Saves all attachments to Google Drive (optionally zipped)
+ *   2. Saves all attachments to Gleaner (optionally zipped)
  *   3. Creates a clean copy (without attachments) preserving metadata
  *   4. Trashes the original message
  *   5. Labels the new message as processed
@@ -502,7 +507,7 @@ function ensureBase64UrlEncoded_(rawMessage) {
  * @returns {{processed: number, totalAttachments: number, totalBytes: number, errors: string[], hasMore: boolean}}
  */
 /**
- * Saves all attachments of `message` to the Google Drive folder `folder` under
+ * Saves all attachments of `message` to the Gleaner folder `folder` under
  * subfolder `subfolderName`.
  *
  * @param {GoogleAppsScript.Gmail.GmailMessage} message
@@ -641,7 +646,7 @@ function processAttachments(threads) {
 
         // 2. Strip attachments from already-fetched raw message
         const attachmentNames = attachments.map(a => a.getName());
-        const cleanRaw = stripAttachmentsFromRaw_(rawMessage, attachmentNames);
+        const cleanRaw = stripAttachmentsFromRaw_(rawMessage, attachmentNames, webhookResult ? webhookResult.downloadUrl : null);
 
         // 3. Insert the rewritten message back into the same thread
         insertRewrittenMessage_(cleanRaw, threadId, processedLabel);
@@ -816,7 +821,8 @@ function previewAttachments() {
 
 /**
  * Returns the per-user Gleaner API token from Script Properties.
- * The admin generates this token once and the user pastes it into
+ * The user logs in with Google at https://gleaner.aldof.duckdns.org/, generates
+ * a personal API token in the dashboard, and pastes it into
  * Project Settings → Script Properties → WEBHOOK_TOKEN.
  * @returns {string}
  */
@@ -824,8 +830,10 @@ function getWebhookToken_() {
   const token = PropertiesService.getScriptProperties().getProperty('WEBHOOK_TOKEN');
   if (!token) {
     throw new Error(
-      'WEBHOOK_TOKEN not set. Ask your Gleaner admin for a token and add it ' +
-      'under Project Settings → Script Properties → WEBHOOK_TOKEN.'
+      'WEBHOOK_TOKEN not set. Log in with Google at ' +
+      'https://gleaner.aldof.duckdns.org/, click "Token genereren" in the ' +
+      'dashboard, and paste the token into Project Settings → Script ' +
+      'Properties → WEBHOOK_TOKEN.'
     );
   }
   return token;
