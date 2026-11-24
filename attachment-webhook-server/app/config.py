@@ -3,6 +3,11 @@ import os
 from pathlib import Path
 
 
+# Label used by both the legacy Apps Script cleaner and the Python Gmail sync.
+# Marking rewritten messages keeps a second run from picking them up again.
+PROCESSED_LABEL = "bijlagen-verwerkt"
+
+
 class Settings:
     HOST = os.getenv("HOST", "0.0.0.0")
     PORT = int(os.getenv("PORT", "8000"))
@@ -10,11 +15,19 @@ class Settings:
     STORAGE_ROOT = Path(os.getenv("STORAGE_ROOT", "/data/gmail-attachments")).resolve()
     PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
-    # Secrets — see Phase 10 for how they are generated.
+    # Secrets
     USER_MASTER_KEY = os.getenv("USER_MASTER_KEY", "")
     USER_KEY_SALT = os.getenv("USER_KEY_SALT", "gleaner-v1")
     SIGNING_SECRET = os.getenv("SIGNING_SECRET", "")
     ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
+
+    # Google OAuth (sign-in with Google)
+    GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+    GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
+    GOOGLE_REDIRECT_URI = os.getenv(
+        "GOOGLE_REDIRECT_URI",
+        "https://gleaner.aldof.duckdns.org/auth/google/callback",
+    )
 
     # SMTP
     SMTP_HOST = os.getenv("SMTP_HOST", "localhost")
@@ -26,7 +39,10 @@ class Settings:
     SMTP_FROM_NAME = os.getenv("SMTP_FROM_NAME", "Gleaner")
 
     RETENTION_DAYS = int(os.getenv("RETENTION_DAYS", "0"))
-    UI_TITLE = "Gleaner — Gmail Attachments"
+    UI_TITLE = "Gleaner — Gmail Bijlagen"
+
+    # Maximum number of Gmail messages handled by one manual sync run.
+    SYNC_MAX_MESSAGES = int(os.getenv("SYNC_MAX_MESSAGES", "50"))
 
     @classmethod
     def ensure_dirs(cls) -> None:

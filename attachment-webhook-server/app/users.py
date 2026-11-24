@@ -52,6 +52,24 @@ class UserStore:
             self._persist()
             return raw
 
+    def rotate_token(self, user_id: str) -> str:
+        """Create a fresh bearer token for an existing user, invalidating the old one.
+
+        Returns the plaintext token once (only its hash is persisted). Raises
+        ValueError when the user does not exist.
+        """
+        with self._lock:
+            entry = next((u for u in self._users if u["user_id"] == user_id), None)
+            if not entry:
+                raise ValueError(f"user not found: {user_id}")
+            old_hash = entry["token_sha256"]
+            raw = secrets.token_urlsafe(32)
+            entry["token_sha256"] = token_hash(raw)
+            self._tokens.pop(old_hash, None)
+            self._tokens[entry["token_sha256"]] = user_id
+            self._persist()
+            return raw
+
     def user_id_for_token(self, token: str) -> str | None:
         return self._tokens.get(token_hash(token))
 

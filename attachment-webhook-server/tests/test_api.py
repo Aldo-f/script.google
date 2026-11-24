@@ -1,28 +1,6 @@
-import importlib
-
-import pytest
 from fastapi.testclient import TestClient
 
-
-@pytest.fixture
-def client(monkeypatch, tmp_path):
-    monkeypatch.setenv("STORAGE_ROOT", str(tmp_path))
-    monkeypatch.setenv("USER_MASTER_KEY", "ab" * 32)
-    monkeypatch.setenv("USER_KEY_SALT", "s")
-    monkeypatch.setenv("SIGNING_SECRET", "test-signing-secret")
-    monkeypatch.setenv("ADMIN_TOKEN", "admin-secret")
-    monkeypatch.setenv("SMTP_HOST", "localhost")
-
-    for mod in ("app.config", "app.crypto", "app.users", "app.storage", "app.emailer", "app.main"):
-        importlib.reload(importlib.import_module(mod))
-
-    from app.config import settings
-    settings.ensure_dirs()
-    from app.users import user_store
-    user_store.load()
-
-    from app.main import app
-    return TestClient(app)
+# The shared conftest fixture reloads all app modules with isolated storage.
 
 
 def _token(client, email):

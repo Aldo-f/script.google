@@ -10,6 +10,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY app/templates ./app/templates
 
+# COPY preserves the source mount's restrictive group bits (e.g. 705). The
+# container runs as uid 1000 with gid 0, so group permissions must allow reads.
+RUN chmod -R a+rX /app/app
+
 RUN mkdir -p /data/gmail-attachments && chown -R 1000:1000 /data
 USER 1000
 
