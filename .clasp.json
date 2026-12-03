@@ -30,9 +30,9 @@
     "FollowUpReminder/Test.gs",
     "FollowUpReminder/AIProviders.test.gs",
     "FollowUpReminder/TestCore.gs",
-    "AttachmentCleaner/appsscript.json",
-    "AttachmentCleaner/Code.gs",
-    "AttachmentCleaner/MediaToPhotos.gs",
-    "AttachmentCleaner/Rollback.gs"
+    "99_ARCHIVE/AttachmentCleaner/appsscript.json",
+    "99_ARCHIVE/AttachmentCleaner/Code.gs",
+    "99_ARCHIVE/AttachmentCleaner/MediaToPhotos.gs",
+    "99_ARCHIVE/AttachmentCleaner/Rollback.gs"
   ]
 }

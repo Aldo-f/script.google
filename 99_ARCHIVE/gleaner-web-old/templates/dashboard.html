@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Gleaner{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h2>Dashboard</h2>
+            <span class="badge bg-{{ 'success' if token else 'warning' }} status-badge">
+                {% if token %}Connected{% else %}Not Connected{% endif %}
+            </span>
+        </div>
+    </div>
+</div>
+
+<!-- Settings Card -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="bi bi-gear me-2"></i>Cleanup Settings</h5>
+            </div>
+            <div class="card-body">
+                <form method="post" action="/settings" class="row g-3">
+                    <div class="col-md-4">
+                        <label for="min_size_mb" class="form-label">Minimum Size (MB)</label>
+                        <input type="number" class="form-control" id="min_size_mb" name="min_size_mb" 
+                               value="{{ job_config.config_json.min_size_mb if job_config else 10 }}" min="1" max="100">
+                    </div>
+                    <div class="col-md-4">
+                        <label for="older_than_days" class="form-label">Older Than (Days)</label>
+                        <input type="number" class="form-control" id="older_than_days" name="older_than_days" 
+                               value="{{ job_config.config_json.older_than_days if job_config else 30 }}" min="1" max="365">
+                    </div>
+                    <div class="col-md-4">
+                        <label for="schedule_cron" class="form-label">Schedule (Cron)</label>
+                        <input type="text" class="form-control" id="schedule_cron" name="schedule_cron" 
+                               value="{{ job_config.schedule_cron if job_config else '0 * * * *' }}" 
+                               placeholder="0 * * * *">
+                        <div class="form-text">Hourly: <code>0 * * * *</code>, Daily: <code>0 2 * * *</code></div>
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="is_enabled" name="is_enabled" 
+                                   {% if job_config and job_config.is_enabled %}checked{% endif %}>
+                            <label class="form-check-label" for="is_enabled">Enable automatic cleanup</label>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-save me-1"></i>Save Settings
+                        </button>
+                        <a href="/trigger" class="btn btn-outline-secondary ms-2">
+                            <i class="bi bi-play-fill me-1"></i>Run Now
+                        </a>
+                        <a href="/logs" class="btn btn-outline-info ms-2">
+                            <i class="bi bi-list-ul me-1"></i>View All Logs
+                        </a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Job Logs -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5><i class="bi bi-clock-history me-2"></i>Recent Job Runs</h5>
+                {% if job_logs %}
+                    <span class="badge bg-info">{{ job_logs|length }} recent</span>
+                {% endif %}
+            </div>
+            <div class="card-body">
+                {% if job_logs %}
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Started</th>
+                                    <th>Status</th>
+                                    <th>Message</th>
+                                    <th>Details</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for log in job_logs %}
+                                <tr>
+                                    <td>{{ log.started_at.strftime('%Y-%m-%d %H:%M:%S') if log.started_at else 'N/A' }}</td>
+                                    <td>
+                                        <span class="badge bg-{{ 'success' if log.status == 'completed' else 'danger' if log.status == 'failed' else 'warning' }} status-badge">
+                                            {{ log.status }}
+                                        </span>
+                                    </td>
+                                    <td>{{ log.message }}</td>
+                                    <td>
+                                        {% if log.details_json %}
+                                            <small class="text-muted">
+                                                {% for k, v in log.details_json.items() %}
+                                                    {{ k }}: {{ v }}{% if not loop.last %}, {% endif %}
+                                                {% endfor %}
+                                            </small>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <p class="text-center text-muted py-4">No job runs yet. Click "Run Now" to start.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

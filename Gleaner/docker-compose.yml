@@ -1,0 +1,36 @@
+version: '3.8'
+services:
+  webhook:
+    build: .
+    container_name: gleaner
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+
+      - SIGNING_SECRET=${SIGNING_SECRET:-dev-signing-change-me}
+      - USER_MASTER_KEY=${USER_MASTER_KEY:-dev-master-key-change-me-32-bytes!}
+      - ADMIN_TOKEN=${ADMIN_TOKEN:-dev-admin-token}
+      - STORAGE_ROOT=/data/gmail-attachments
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8000}
+      - SMTP_HOST=${SMTP_HOST:-localhost}
+      - SMTP_PORT=${SMTP_PORT:-25}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASSWORD=${SMTP_PASSWORD}
+      - SMTP_TLS=${SMTP_TLS:-false}
+      - SMTP_FROM=${SMTP_FROM:-noreply@example.com}
+      - SMTP_FROM_NAME=${SMTP_FROM_NAME:-Gleaner}
+      - RETENTION_DAYS=${RETENTION_DAYS:-0}
+      - SYNC_MAX_MESSAGES=${SYNC_MAX_MESSAGES:-50}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - GOOGLE_REDIRECT_URI=${GOOGLE_REDIRECT_URI:-http://localhost:8000/auth/google/callback}
+    volumes:
+      - ./data:/data/gmail-attachments
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 
-const PROJECTS = ['LabelReminder', 'FollowUpReminder', 'AttachmentCleaner'];
+const PROJECTS = ['LabelReminder', 'FollowUpReminder'];
 
 // Shared functions deployed to both projects via shared/AIProviders.gs
 const SHARED_FUNCTIONS = [

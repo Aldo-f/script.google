@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Login - Gleaner{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6 col-lg-4">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="text-center">Welcome to Gleaner</h3>
+            </div>
+            <div class="card-body">
+                <p class="text-center text-muted">
+                    Multi-tenant Gmail attachment cleanup & Google Photos migration
+                </p>
+                
+                <div class="d-grid gap-2 mt-4">
+                    <a href="/login" class="btn btn-primary btn-lg">
+                        <i class="bi bi-google me-2"></i>Sign in with Google
+                    </a>
+                </div>
+                
+                <div class="text-center mt-3">
+                    <small class="text-muted">
+                        By signing in, you allow Gleaner to access your Gmail and Google Photos
+                        to clean up large attachments and migrate images.
+                    </small>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
