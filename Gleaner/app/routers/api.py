@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
 from ..auth import current_session_user
+from ..config import settings
 from ..crypto import tenant_hash
 from ..deps import download_url, require_user
 from ..mime import parse_message
@@ -57,7 +58,10 @@ async def upload_eml(eml: UploadFile = File(...), user_id: str = Depends(require
     """Upload an .eml and store its real attachments (previously discarded)."""
     if not eml.filename or not eml.filename.lower().endswith(".eml"):
         raise HTTPException(400, "only .eml files are supported")
-    content = await eml.read()
+    limit = settings.MAX_EML_UPLOAD_MB * 1024 * 1024
+    content = await eml.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(413, f".eml file exceeds {settings.MAX_EML_UPLOAD_MB} MB")
     message_id = hashlib.sha256(content).hexdigest()[:16]
     parsed = parse_message(content, message_id=message_id,
                            thread_id="upload-" + message_id)

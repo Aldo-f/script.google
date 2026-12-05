@@ -74,3 +74,25 @@ def test_list_items_returns_metadata(storage):
     assert items[0].subject == "Test Subject"
     assert items[0].sender == "Alice <alice@example.com>"
     assert items[0].attachment_count == 1
+
+
+def test_message_already_saved_is_tenant_scoped(storage):
+    storage.save_email("alice@example.com", _payload(storage))
+    assert storage.message_already_saved("alice@example.com", "m1234567890")
+    assert not storage.message_already_saved("alice@example.com", "other")
+    assert not storage.message_already_saved("bob@example.com", "m1234567890")
+
+
+def test_cleanup_expired_respects_retention(storage, monkeypatch):
+    from datetime import datetime, timedelta
+
+    storage.save_email("alice@example.com", _payload(storage))
+
+    # RETENTION_DAYS=0 (default) keeps everything.
+    assert storage.cleanup_expired("alice@example.com") == 0
+    assert len(storage.list_items("alice@example.com")) == 1
+
+    monkeypatch.setattr(storage.settings, "RETENTION_DAYS", 30)
+    future = datetime.now() + timedelta(days=90)
+    assert storage.cleanup_expired("alice@example.com", now=future) == 1
+    assert storage.list_items("alice@example.com") == []

@@ -82,3 +82,14 @@ def test_signed_download_works_and_rejects_bad_sig(client):
 def test_bad_token_rejected(client):
     assert client.post("/webhook/gmail-attachments", json=_payload(),
                        headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def test_eml_upload_rejects_oversized_file(client, monkeypatch):
+    from app.config import settings
+
+    token = _token(client, "alice@example.com")
+    monkeypatch.setattr(settings, "MAX_EML_UPLOAD_MB", 1)
+    files = {"eml": ("big.eml", b"x" * (1024 * 1024 + 1), "message/rfc822")}
+    r = client.post("/api/upload-eml", files=files,
+                    headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 413

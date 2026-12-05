@@ -17,8 +17,10 @@ Scans Gmail for threads with `remind-every/*` labels, sends AI‑generated remin
 ## WHERE TO LOOK
 | File | Role |
 |------|------|
-| `Code.gs` | Main logic (692 lines): CONFIG, all functions |
-| `Test.gs` | 12 test suites, ~48 assertions, `runAllTests()` |
+| `Code.gs` | Main logic (~810 lines): CONFIG, all functions |
+| `Test.gs` | 14 test suites, `runAllTests()` / `runAllTestsMaster()` |
+| `TestCore.gs` | 11 workflow suites (mocked Gmail), `runAllCoreTests()` |
+| `TestIrritation*.gs` | Ad-hoc/manual tests (see pitfalls) |
 | `appsscript.json` | Manifest: Gmail v1, V8, 6 OAuth scopes |
 
 ## CONVENTIONS
@@ -27,7 +29,7 @@ Scans Gmail for threads with `remind-every/*` labels, sends AI‑generated remin
 - **AI language**: Detects original email language (NL/EN) and generates response in same language.
 - **Recipient detection**: Scans all headers for non-self addresses (excludes ignored senders).
 - **Config**: `CONFIG.CREATE_DRAFTS: true` by default — creates drafts, not sent emails.
-- **Tests**: Pure-function unit tests via custom `assert(label, cond)` + `runAllTests()` runner.
+- **Tests**: Pure-function unit tests via custom `assert(label, cond)`; runners live in the test files (`runAllTests`, `runAllTestsMaster`, `runAllCoreTests`). Run manually in the Apps Script editor — CI skips tests.
 
 ## ANTI-PATTERNS
 - **Do NOT** hard-code API keys — use Script Properties (`GEMINI_API_KEY`, `FREE_LLM_API_KEY`).
@@ -37,9 +39,16 @@ Scans Gmail for threads with `remind-every/*` labels, sends AI‑generated remin
 ## KEY FILES
 ```
 LabelReminder/
-├── Code.gs         # All logic (692 lines)
-├── Test.gs         # Unit tests (307 lines, 12 suites)
-├── appsscript.json # Manifest
-├── .clasp.json     # Per-project clasp config (minified)
-└── AIProviders.gs  # DUPLICATE of shared/AIProviders.gs — remove on cleanup
+├── Code.gs              # All logic (~810 lines)
+├── Test.gs              # Unit tests (14 suites)
+├── TestCore.gs          # Workflow tests with mocked Gmail (11 suites)
+├── TestIrritation*.gs   # Ad-hoc tests (Combined/Count)
+├── appsscript.json      # Manifest
+├── .clasp.json          # Per-project clasp config (pushed copy; lists AIProviders.gs)
+└── AIProviders.gs       # Deployed copy of the waterfall — diverges from shared/
 ```
+
+## PITFALLS
+- **`AIProviders.gs` is the deployed copy**, not `shared/AIProviders.gs`: `.clasp.json` `filePushOrder` lists the local file, and `npm run push:label` runs inside this directory. It already adds `OPENROUTER_API_URL` and a `gemini-2.0-flash` default that `shared/` lacks. Decide ownership before editing either copy.
+- The empty `TestIrritation.gs` was removed from the project and `filePushOrder`; `TestIrritationCombined.gs` / `TestIrritationCount.gs` remain.
+- `GEMINI_MODEL` here is `gemini-2.5-flash` (FollowUpReminder uses a different id); verify against the Gemini API before debugging the waterfall.

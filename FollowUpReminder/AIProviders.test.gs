@@ -3,7 +3,7 @@
 
 const TEST_CONFIG = {
   FREE_LLM_API_URL: 'https://freellm.aldof.duckdns.org/v1/chat/completions',
-  FREE_LLM_API_KEY: 'freellmapi-6887a86f4be99b516b912283dde20d7eb4ead65e3d0ae312',
+  FREE_LLM_API_KEY: 'freellmapi-YOUR-KEY-HERE',
   FREE_LLM_MODEL: 'auto',
   GEMINI_MODEL: 'gemini-2.0-flash',
 };

@@ -30,7 +30,9 @@ def _user_info():
 
 
 def test_callback_valid_code_sets_session(client, monkeypatch):
-    from app.auth import sign_state
+    import secrets
+
+    from app.auth import OAUTH_NONCE_COOKIE, sign_state
 
     def fake_exchange(code):
         assert code == "valid-code-123"
@@ -38,8 +40,10 @@ def test_callback_valid_code_sets_session(client, monkeypatch):
 
     monkeypatch.setattr("app.auth.exchange_google_code", fake_exchange)
 
+    nonce = secrets.token_urlsafe(8)
     r = client.get("/auth/google/callback", params={
-        "code": "valid-code-123", "state": sign_state("/")},
+        "code": "valid-code-123", "state": sign_state("/", nonce)},
+        cookies={OAUTH_NONCE_COOKIE: nonce},
         follow_redirects=False)
     assert r.status_code == 302
     assert r.headers["location"] == "/"
@@ -47,6 +51,31 @@ def test_callback_valid_code_sets_session(client, monkeypatch):
     assert cookie.startswith("gleaner_session=")
     from app.google_tokens import google_token_store
     assert google_token_store.get("test@example.com") == "refresh-123"
+
+
+def test_callback_rejects_state_without_matching_nonce(client, monkeypatch):
+    from app.auth import sign_state
+
+    monkeypatch.setattr("app.auth.exchange_google_code", lambda code: _user_info())
+    r = client.get("/auth/google/callback", params={
+        "code": "valid-code-123", "state": sign_state("/", "nonce-a")},
+        follow_redirects=False)
+    assert r.status_code == 400
+
+
+def test_callback_rejects_expired_state(client, monkeypatch):
+    import secrets
+
+    from app.auth import OAUTH_NONCE_COOKIE, sign_state
+
+    monkeypatch.setattr("app.auth.exchange_google_code", lambda code: _user_info())
+    nonce = secrets.token_urlsafe(8)
+    old = int(__import__("time").time()) - 3600
+    r = client.get("/auth/google/callback", params={
+        "code": "valid-code-123", "state": sign_state("/", nonce, old)},
+        cookies={OAUTH_NONCE_COOKIE: nonce},
+        follow_redirects=False)
+    assert r.status_code == 400
 
 
 def test_callback_invalid_code_returns_400(client, monkeypatch):

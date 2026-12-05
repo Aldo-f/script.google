@@ -18,8 +18,14 @@ jobs:
         with:
           node-version: 'lts/*'
 
+      - name: Sync shared AIProviders.gs into projects
+        run: node scripts/sync-ai-providers.js
+
       - name: Install clasp (Apps Script CLI)
         run: npm install -g @google/clasp
+
+      - name: Run local validator
+        run: node scripts/validate.js
 
       - name: Validate syntax (Node.js parse)
         run: |

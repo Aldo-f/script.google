@@ -15,6 +15,9 @@ class Settings:
     STORAGE_ROOT = Path(os.getenv("STORAGE_ROOT", "/data/gmail-attachments")).resolve()
     PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
+    # Default test user for E2E / TDD
+    DEFAULT_TEST_USER = os.getenv("DEFAULT_TEST_USER", "usful.web@gmail.com")
+
     # Secrets
     USER_MASTER_KEY = os.getenv("USER_MASTER_KEY", "")
     USER_KEY_SALT = os.getenv("USER_KEY_SALT", "gleaner-v1")
@@ -43,6 +46,15 @@ class Settings:
 
     # Maximum number of Gmail messages handled by one manual sync run.
     SYNC_MAX_MESSAGES = int(os.getenv("SYNC_MAX_MESSAGES", "50"))
+
+    # Minimum seconds between two manual syncs by the same user (0 = no limit).
+    SYNC_COOLDOWN_SECONDS = int(os.getenv("SYNC_COOLDOWN_SECONDS", "30"))
+
+    # Signed download links expire after this many days (0 = never).
+    DOWNLOAD_LINK_TTL_DAYS = int(os.getenv("DOWNLOAD_LINK_TTL_DAYS", "30"))
+
+    # Maximum accepted size for a manual .eml upload.
+    MAX_EML_UPLOAD_MB = int(os.getenv("MAX_EML_UPLOAD_MB", "25"))
 
     @classmethod
     def ensure_dirs(cls) -> None:

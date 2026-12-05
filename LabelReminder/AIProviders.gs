@@ -8,7 +8,7 @@
  * API keys are read from Script Properties (not CONFIG).
  *
  * Required Script Properties:
- *   GEMINI_API_KEY    — comma-separated Gemini API keys (primary)
+ *   GEMINI_API_KEY    — comma-separated Gemini API keys (optional)
  *   FREE_LLM_API_KEY  — FreeLLMAPI key (optional — fallback)
  *   OPENROUTER_API_KEY — OpenRouter API key (optional — fallback)
  */
@@ -158,19 +158,20 @@ function callOpenRouter(prompt, opts) {
   opts = opts || {};
   const apiKey = getOpenRouterApiKey();
   const model = CONFIG.OPENROUTER_MODEL || 'inclusionai/ling-3.0-flash:free';
+  const url = CONFIG.OPENROUTER_API_URL || 'https://openrouter.ai/api/v1/chat/completions';
   const maxTokens = opts.maxTokens || 800;
 
   if (!apiKey) throw new Error('OPENROUTER_API_KEY not configured in Script Properties');
 
   const response = UrlFetchApp.fetch(
-    'https://openrouter.ai/api/v1/chat/completions',
+    url,
     {
       method: 'post',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer ' + apiKey,
         'HTTP-Referer': 'https://script.google.com',
-        'X-Title': 'LabelReminder',
+        'X-Title': 'script.google',
       },
       payload: JSON.stringify({
         model: model,

@@ -19,8 +19,10 @@ paused (see "AttachmentCleaner" below).
 - `/auth/google/start` builds the consent URL with
   `scope=openid email profile https://www.googleapis.com/auth/gmail.modify`,
   `access_type=offline` and `prompt=consent` (both required for a refresh token).
-- `state` is an HMAC-signed, relative `next` path; tampering or external URLs
-  fall back to `/`. Browser pages get a 302 to `/login`; `/api/*` and
+- `state` is an HMAC-signed relative `next` path plus a random nonce and
+  timestamp (10 min TTL). The nonce is also stored in an HttpOnly
+  `gleaner_oauth_nonce` cookie; the callback rejects a missing/mismatched/expired
+  state with **400**. Browser pages get a 302 to `/login`; `/api/*` and
   `/webhook/*` stay **401 JSON**.
 - The session is a signed, HttpOnly cookie (`gleaner_session`, 24 h TTL) keyed
   with `SIGNING_SECRET`. Secure flag follows the `PUBLIC_BASE_URL` scheme.
@@ -40,17 +42,19 @@ The dashboard lets the user pick:
 
 1. builds `has:attachment larger:{MB}M older_than:{days}d -label:bijlagen-verwerkt`;
 2. fetches at most `SYNC_MAX_MESSAGES` (default 50) message ids;
-3. parses the raw RFC822 message with the stdlib `email` package and keeps only
-   attachments at least `{MB}` MB;
-4. stores them with the existing encrypted `save_email()`;
-5. inserts a rewritten message (body text + download link, `Message-ID` /
-   `In-Reply-To` / `References` preserved so the thread survives) labelled
-   `bijlagen-verwerkt`, and trashes the original;
-6. emails the download link; mail failures never fail the sync.
+3. skips messages already present on disk (idempotent retry after a failed trash);
+4. reads each message with its real `threadId` and parses the raw RFC822 message
+   with the stdlib `email` package, keeping only attachments at least `{MB}` MB;
+5. stores them with the existing encrypted `save_email()`;
+6. inserts a rewritten message (body text + download link, `Message-ID` /
+   `In-Reply-To` / `References` preserved and `threadId` reused so the thread
+   survives) labelled `bijlagen-verwerkt`, and trashes the original;
+7. emails the download link; mail failures never fail the sync.
 
 Errors are isolated per message: the response is
 `{processed, skipped, errors, query}`. A missing/revoked refresh token returns
-**428** so the UI can ask the user to log in again.
+**428** so the UI can ask the user to log in again. Two syncs by the same user
+within `SYNC_COOLDOWN_SECONDS` (default 30) return **429** with `Retry-After`.
 
 ### Google Cloud prerequisites
 
@@ -104,8 +108,11 @@ once the Gmail sync replaces AttachmentCleaner entirely.
 | `STORAGE_ROOT` | yes | PVC mount, default `/data/gmail-attachments` |
 | `PUBLIC_BASE_URL` | yes | prefix for emailed links; HTTPS → secure cookies |
 | `SMTP_*` | yes | notification mail |
-| `RETENTION_DAYS` | no | `0` = never delete |
+| `RETENTION_DAYS` | no | delete backups older than N days; `0` = never (applied per user at sync start + `scripts/cleanup_expired.py`) |
 | `SYNC_MAX_MESSAGES` | no | max messages per manual sync run, default `50` |
+| `SYNC_COOLDOWN_SECONDS` | no | min seconds between manual syncs per user, default `30`; `0` = off |
+| `DOWNLOAD_LINK_TTL_DAYS` | no | signed download-link lifetime in days, default `30`; `0` = never |
+| `MAX_EML_UPLOAD_MB` | no | max size for `POST /api/upload-eml`, default `25` |
 
 Never commit real secrets. Non-secret config lives in Helm `values.yaml`;
 secrets live in the k8s Secret `gleaner-webhook-secrets`.
@@ -114,12 +121,13 @@ secrets live in the k8s Secret `gleaner-webhook-secrets`.
 
 ```bash
 pip install -r requirements.txt
-pytest -q        # 62 tests
+pytest -q --ignore=tests/e2e   # 81 tests; same command runs in CI
 ```
 
-New tests cover the login screen and signed `next`, encrypted refresh-token and
-settings stores, MIME parsing/rewriting, the Gmail REST client and sync
-orchestration (all Gmail calls faked). The 29 pre-existing tests remain green.
+New tests cover the login screen, state nonce/TTL, signed download-link expiry,
+encrypted refresh-token and settings stores, MIME parsing/rewriting, the Gmail
+REST client and sync orchestration (all Gmail calls faked), idempotency,
+retention cleanup, the `.eml` size cap and offline key rotation.
 
 ## Deployment (k3s / Helm)
 
@@ -145,5 +153,12 @@ label, so a mail handled by one is skipped by the other.
 ## Rotating `USER_MASTER_KEY`
 
 Rotation is **not** automatic: existing files (including refresh tokens and
-settings) are encrypted with the old key. Stop the deployment, re-encrypt with
-`scripts/rotate_key.py`, update the Secret, restart.
+settings) are encrypted with the old key. Stop the deployment, dry-run then run
+`scripts/rotate_key.py` with `OLD_USER_MASTER_KEY`, `NEW_USER_MASTER_KEY` and the
+same `USER_KEY_SALT`, update the Secret and restart:
+
+```bash
+OLD_USER_MASTER_KEY=... NEW_USER_MASTER_KEY=... USER_KEY_SALT=... \
+  STORAGE_ROOT=/data/gmail-attachments python3 scripts/rotate_key.py --dry-run
+# repeat without --dry-run, then update the k8s Secret
+```

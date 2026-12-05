@@ -4,7 +4,7 @@
  * Waterfall: Gemini (multi-key) → FreeLLMAPI → OpenRouter → fallback template
  *
  * Deployed to both LabelReminder and FollowUpReminder projects.
- * Relies on each project's CONFIG for {FREE_LLM_API_URL, FREE_LLM_MODEL, GEMINI_MODEL, OPENROUTER_MODEL}.
+ * Relies on each project's CONFIG for {FREE_LLM_API_URL, FREE_LLM_MODEL, GEMINI_MODEL, OPENROUTER_API_URL, OPENROUTER_MODEL}.
  * API keys are read from Script Properties (not CONFIG).
  *
  * Required Script Properties:
@@ -62,7 +62,7 @@ function callGemini(prompt, opts) {
   const keys = getGeminiApiKeys();
   if (keys.length === 0) throw new Error('No GEMINI_API_KEY configured');
 
-  const model = CONFIG.GEMINI_MODEL;
+  const model = CONFIG.GEMINI_MODEL || 'gemini-2.0-flash';
   const maxTokens = opts.maxTokens || 800;
 
   for (const apiKey of keys) {
@@ -158,19 +158,20 @@ function callOpenRouter(prompt, opts) {
   opts = opts || {};
   const apiKey = getOpenRouterApiKey();
   const model = CONFIG.OPENROUTER_MODEL || 'inclusionai/ling-3.0-flash:free';
+  const url = CONFIG.OPENROUTER_API_URL || 'https://openrouter.ai/api/v1/chat/completions';
   const maxTokens = opts.maxTokens || 800;
 
   if (!apiKey) throw new Error('OPENROUTER_API_KEY not configured in Script Properties');
 
   const response = UrlFetchApp.fetch(
-    'https://openrouter.ai/api/v1/chat/completions',
+    url,
     {
       method: 'post',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer ' + apiKey,
         'HTTP-Referer': 'https://script.google.com',
-        'X-Title': 'FollowUpReminder',
+        'X-Title': 'script.google',
       },
       payload: JSON.stringify({
         model: model,

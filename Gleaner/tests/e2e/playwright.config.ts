@@ -1,4 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+
+// Resolve everything relative to this config so the suite works on any
+// checkout (it used to hardcode the maintainer's absolute path).
+const HERE = dirname(fileURLToPath(import.meta.url));
+const APP_ROOT = resolve(HERE, '..', '..');
+const PYTHON = process.env.E2E_PYTHON ?? 'python';
 
 const BASE = process.env.E2E_BASE_URL ?? 'http://localhost:8000';
 
@@ -32,12 +40,12 @@ export default defineConfig({
     },
   ],
   webServer: {
-      command: 'cd /mnt/HDD1/dev/06-apps-script-google/attachment-webhook-server && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000',
+      command: `cd "${APP_ROOT}" && ${PYTHON} -m uvicorn app.main:app --host 0.0.0.0 --port 8000`,
       url: 'http://localhost:8000/',
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
       env: {
-        STORAGE_ROOT: '/mnt/HDD1/dev/06-apps-script-google/attachment-webhook-server/test-storage',
+        STORAGE_ROOT: resolve(APP_ROOT, 'test-storage'),
         USER_MASTER_KEY: 'abababababababababababababababababababababababababababababababab',
         USER_KEY_SALT: 's',
         SIGNING_SECRET: 'test-signing-secret',

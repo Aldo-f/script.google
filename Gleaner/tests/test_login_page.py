@@ -27,7 +27,9 @@ def test_google_start_redirects_with_gmail_scope(client):
 
 
 def test_callback_uses_signed_next_and_stores_refresh_token(client, monkeypatch):
-    from app.auth import sign_state
+    import secrets
+
+    from app.auth import OAUTH_NONCE_COOKIE, sign_state
 
     def fake_exchange(code):
         return {"email": "test@example.com", "name": "Test", "sub": "g1",
@@ -35,8 +37,10 @@ def test_callback_uses_signed_next_and_stores_refresh_token(client, monkeypatch)
 
     monkeypatch.setattr("app.auth.exchange_google_code", fake_exchange)
 
+    nonce = secrets.token_urlsafe(8)
     r = client.get("/auth/google/callback", params={
-        "code": "ok", "state": sign_state("/api/downloads")},
+        "code": "ok", "state": sign_state("/api/downloads", nonce)},
+        cookies={OAUTH_NONCE_COOKIE: nonce},
         follow_redirects=False)
     assert r.status_code == 302
     assert r.headers["location"] == "/api/downloads"
@@ -45,15 +49,14 @@ def test_callback_uses_signed_next_and_stores_refresh_token(client, monkeypatch)
     assert google_token_store.get("test@example.com") == "refresh-abc"
 
 
-def test_tampered_state_falls_back_to_root(client, monkeypatch):
+def test_tampered_state_is_rejected(client, monkeypatch):
     monkeypatch.setattr("app.auth.exchange_google_code", lambda code: {
         "email": "test@example.com", "refresh_token": None,
     })
     r = client.get("/auth/google/callback", params={
         "code": "ok", "state": "https://evil.example|deadbeef"},
         follow_redirects=False)
-    assert r.status_code == 302
-    assert r.headers["location"] == "/"
+    assert r.status_code == 400
 
 
 def test_dashboard_redirects_to_login_page(client):

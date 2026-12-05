@@ -13,6 +13,8 @@ from .config import settings
 
 SESSION_COOKIE = "gleaner_session"
 SESSION_TTL_HOURS = 24
+OAUTH_NONCE_COOKIE = "gleaner_oauth_nonce"
+STATE_TTL_SECONDS = 600
 
 GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
@@ -127,25 +129,42 @@ def sanitize_next(path: str | None) -> str:
     return path
 
 
-def sign_state(next_path: str) -> str:
-    """Sign a relative next-path so it cannot become an open redirect."""
+def sign_state(next_path: str, nonce: str = "", issued_at: int | None = None) -> str:
+    """Sign a relative next-path plus a nonce/timestamp.
+
+    The nonce is also stored in a short-lived cookie by the start route; the
+    callback only accepts a state whose nonce matches that cookie. Together
+    with the timestamp this prevents login CSRF and stale-state replay.
+    """
     body = sanitize_next(next_path)
-    mac = hmac.new(_secret_bytes(), body.encode(), hashlib.sha256).hexdigest()[:32]
-    return f"{body}|{mac}"
+    ts = int(time.time()) if issued_at is None else int(issued_at)
+    payload = f"{body}|{nonce}|{ts}"
+    mac = hmac.new(_secret_bytes(), payload.encode(), hashlib.sha256).hexdigest()[:32]
+    return f"{payload}|{mac}"
+
+
+def read_state_full(state: str | None) -> tuple[str, str, int] | None:
+    """Verify a signed state and return (next_path, nonce, issued_at)."""
+    if not state:
+        return None
+    try:
+        payload, mac = state.rsplit("|", 1)
+        body, nonce, ts_raw = payload.rsplit("|", 2)
+        ts = int(ts_raw)
+    except ValueError:
+        return None
+    expected = hmac.new(_secret_bytes(), payload.encode(), hashlib.sha256).hexdigest()[:32]
+    if not hmac.compare_digest(mac, expected):
+        return None
+    if ts + STATE_TTL_SECONDS < int(time.time()):
+        return None
+    return sanitize_next(body), nonce, ts
 
 
 def read_state(state: str | None) -> str:
     """Verify a signed state and return the safe next-path."""
-    if not state:
-        return "/"
-    try:
-        body, mac = state.rsplit("|", 1)
-    except ValueError:
-        return "/"
-    expected = hmac.new(_secret_bytes(), body.encode(), hashlib.sha256).hexdigest()[:32]
-    if not hmac.compare_digest(mac, expected):
-        return "/"
-    return sanitize_next(body)
+    parsed = read_state_full(state)
+    return parsed[0] if parsed else "/"
 
 
 # ─── signed session cookie (HMAC over "user_id|exp") ─────────────────────────

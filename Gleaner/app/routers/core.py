@@ -51,9 +51,10 @@ def receive_attachments(payload: WebhookPayload, user_id: str = Depends(require_
 
 
 @router.get("/download/{tenant}/{download_id}")
-def download(tenant: str, download_id: str, sig: str = Query(...)):
-    if not verify_download(tenant, download_id, sig):
-        raise HTTPException(403, "invalid signature")
+def download(tenant: str, download_id: str, sig: str = Query(...),
+             exp: int | None = Query(None)):
+    if not verify_download(tenant, download_id, sig, exp):
+        raise HTTPException(403, "invalid or expired signature")
     try:
         blob = read_zip_by_hash(tenant, download_id)
     except FileNotFoundError:

@@ -174,4 +174,54 @@ FollowUpReminder:
 
 LabelReminder:
   checkReminders()  → elke 6 uur (auto-pause + reminders)
+
+AttachmentCleaner:
+  runCleanerWithContinuation() → TIJDELIJK GEPAUZEERD (Python-sync neemt over)
 ```
+
+## Gleaner — Google login, Gmail-sync & download
+
+```
+Bezoeker ──GET / (geen cookie)──► 302 /login?next=%2F
+   │
+   ├─GET /login──────────────────► 200 Nederlands login-scherm
+   │                                 └─ klik "Inloggen met Google"
+   │
+   ├─GET /auth/google/start──────► 302 Google consent
+   │                                 scope=openid email profile gmail.modify
+   │                                 access_type=offline & prompt=consent
+   │                                 state = HMAC(next-path + nonce + ts, 10 min)
+   │                                 + HttpOnly gleaner_oauth_nonce cookie
+   │
+   └─Google──► GET /auth/google/callback?code=...&state=...
+                          ├─ state/nonce/TTL verifiëren (anders 400)
+                          ├─ code → id_token → tokeninfo (audience checked)
+                          ├─ refresh_token → versleuteld per tenant opslaan
+                          ├─ user_store.add_user(email)
+                          └─ 302 next + Set-Cookie: gleaner_session (24h)
+
+Dashboard (met cookie):
+  ├─ downloadslijst + ZIP-download
+  ├─ .eml upload (drag & drop, echte bijlagen)
+  ├─ instellingen: minimaal X dagen oud (30/60/35/365/730) + min. MB (default 10)
+  ├─ "Nu synchroniseren" → POST /api/gmail/sync (429 bij cooldown)
+  │      └─ query: has:attachment larger:{MB}M older_than:{X}d -label:bijlagen-verwerkt
+  │           ├─ Gmail messages.list (max SYNC_MAX_MESSAGES=50)
+  │           ├─ messages.get?format=raw + threadId → MIME parsen → save_email (versleuteld)
+  │           ├─ reeds opgeslagen messageId overslaan (idempotent)
+  │           ├─ messages.insert (bijlagen eruit + downloadlink + headers/threadId behouden)
+  │           │      en label bijlagen-verwerkt
+  │           ├─ messages.trash (origineel)
+  │           └─ mail met downloadlink → {processed, skipped, errors}
+  ├─ "Token genereren" → POST /api/user/token (legacy Apps Script)
+  └─ /logout → cookie wissen → /login
+
+Legacy (trigger gepauzeerd):
+  AttachmentCleaner WEBHOOK_TOKEN ──POST /webhook/gmail-attachments──►
+      user_store.user_id_for_token → save_email → signed download URL
+```
+
+Trust boundaries: `/login`, `/auth/google/*`, `/logout`, `/download/{tenant}/{id}?sig=&exp=`
+en `/health` zijn publiek; `/` → 302 naar login; `/api/*` en `/webhook/*` → 401 JSON.
+Refresh token is 7 dagen geldig zolang de OAuth-app in **Testing** staat → 428
+"opnieuw inloggen" bij `invalid_grant`.

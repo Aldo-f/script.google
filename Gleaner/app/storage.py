@@ -4,9 +4,10 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import zipfile
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -181,12 +182,61 @@ def list_items(user_id: str) -> list[DownloadItem]:
 
 
 def delete_item(user_id: str, download_id: str) -> None:
-    import shutil
-
     email_dir = tenant_dir(user_id) / download_id
     if not email_dir.exists():
         raise FileNotFoundError(download_id)
     shutil.rmtree(email_dir)
+
+
+def message_already_saved(user_id: str, message_id: str) -> bool:
+    """True when this Gmail message id already has an encrypted backup.
+
+    Used by sync for idempotency: if storing succeeded but trashing the
+    original failed, a later run must not create a duplicate.
+    """
+    base = tenant_dir(user_id)
+    if not base.is_dir():
+        return False
+    for email_dir in base.iterdir():
+        if not email_dir.is_dir() or not (email_dir / "meta.json.enc").exists():
+            continue
+        try:
+            meta = _read_meta(email_dir, user_id)
+        except (ValueError, OSError):
+            continue
+        if meta.get("messageId") == message_id:
+            return True
+    return False
+
+
+def cleanup_expired(user_id: str, now: datetime | None = None) -> int:
+    """Delete this tenant's backups older than ``settings.RETENTION_DAYS``.
+
+    ``RETENTION_DAYS=0`` (the default) keeps everything. Returns the number
+    of removed backup folders.
+    """
+    days = settings.RETENTION_DAYS
+    if days <= 0:
+        return 0
+    base = tenant_dir(user_id)
+    if not base.is_dir():
+        return 0
+    cutoff = (now or datetime.now()) - timedelta(days=days)
+    removed = 0
+    for email_dir in base.iterdir():
+        if not email_dir.is_dir() or not (email_dir / "meta.json.enc").exists():
+            continue
+        try:
+            meta = _read_meta(email_dir, user_id)
+            created = datetime.fromisoformat(str(meta.get("createdAt")))
+        except (ValueError, OSError, TypeError):
+            continue
+        if created.tzinfo is not None:
+            created = created.replace(tzinfo=None)
+        if created < cutoff:
+            shutil.rmtree(email_dir)
+            removed += 1
+    return removed
 
 
 def read_eml(user_id: str, download_id: str) -> bytes:

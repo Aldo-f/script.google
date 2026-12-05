@@ -19,9 +19,10 @@ Automated follow-up of AWV notification cases for the municipality of Merelbeke-
 ## WHERE TO LOOK
 | File | Role |
 |------|------|
-| `Code.gs` | Main logic (879 lines): CONFIG, digests, escalations, PDF, email |
-| `Test.gs` | 18 test suites, ~78 assertions, `runAllTests()` |
-| `AIProviders.test.gs` | 6 integration tests, `runAllAITests()` — tests real AI waterfall |
+| `Code.gs` | Main logic (~971 lines): CONFIG, digests, escalations, PDF, email |
+| `Test.gs` | 17 test suites, `runAllTests()` / `runAllTestsMaster()` |
+| `TestCore.gs` | 12 workflow suites (mocked Gmail), `runAllCoreTests()` |
+| `AIProviders.test.gs` | 6 integration tests, `runAllAITests()` — exercises the real AI waterfall |
 | `appsscript.json` | Manifest: Gmail v1, V8, 6 OAuth scopes |
 
 ## CONVENTIONS
@@ -33,7 +34,7 @@ Automated follow-up of AWV notification cases for the municipality of Merelbeke-
 - **AI digest**: `rewriteProse()` uses Gemini to rewrite official text into citizen-friendly language.
 - **Fallback**: If AI fails, `buildFallbackDigest()` generates a plain-text digest.
 - **Triggers**: Weekly digest (Tue) + escalation (Thu) + daily label sync (all via `ScriptApp.newTrigger()` with `.timeBased().onWeekDay()`).
-- **Tests**: Pure-function unit tests + manual `testEscalationDraft()` integration test.
+- **Tests**: Pure-function unit tests (`runAllTests`, `runAllCoreTests`) plus a manual AI integration suite (`runAllAITests`, hits the live providers). Run in the Apps Script editor; CI skips tests.
 
 ## ANTI-PATTERNS
 - **Do NOT** hard-code API keys — use Script Properties (`GEMINI_API_KEY`, `FREE_LLM_API_KEY`).
@@ -42,13 +43,19 @@ Automated follow-up of AWV notification cases for the municipality of Merelbeke-
 - **Do NOT** rely on docs saying "every 6h" — actual trigger schedule is weekly (Tue/Thu). See `setup()`.
 - **Do NOT** leave `testEscalationDraft()` drafts in Gmail — they bypass `DRY_RUN` and always create real drafts.
 
+## PITFALLS
+- **`AIProviders.gs` is the deployed copy**, not `shared/AIProviders.gs`: `.clasp.json` `filePushOrder` lists the local file, and `npm run push:followup` runs inside this directory. The copies have diverged (different `X-Title`; LabelReminder has extra OpenRouter/Gemini defaults). Decide ownership before editing either copy.
+- `GEMINI_MODEL` is `gemini-3.5-flash` here (LabelReminder uses `gemini-2.5-flash`). If the waterfall fails, verify the model id against the Gemini API before changing code.
+- `AIProviders.test.gs` makes **real network calls** and spends quota; never wire it into a scheduled trigger.
+
 ## KEY FILES
 ```
 FollowUpReminder/
-├── Code.gs              # All logic (879 lines)
-├── Test.gs              # Unit tests (390 lines, 18 suites)
-├── AIProviders.test.gs  # AI integration tests (149 lines, 6 suites)
+├── Code.gs              # All logic (~971 lines)
+├── Test.gs              # Unit tests (17 suites)
+├── TestCore.gs          # Workflow tests with mocked Gmail (12 suites)
+├── AIProviders.test.gs  # Live AI integration tests (6 suites)
 ├── appsscript.json      # Manifest
-├── .clasp.json          # Per-project clasp config
-└── AIProviders.gs       # DUPLICATE of shared/AIProviders.gs — remove on cleanup
+├── .clasp.json          # Per-project clasp config (pushes local AIProviders.gs)
+└── AIProviders.gs       # Deployed waterfall copy — diverges from shared/
 ```

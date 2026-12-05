@@ -114,6 +114,19 @@ def test_get_raw_decodes_base64url(client, fake_http):
     assert GmailService(USER).get_raw("m1") == raw
 
 
+def test_get_message_returns_thread_id(client, fake_http):
+    from app.gmail_service import GmailService
+    from app.google_tokens import google_token_store
+    google_token_store.save(USER, "r")
+    encoded = base64.urlsafe_b64encode(b"raw").decode().rstrip("=")
+    fake_http.responses = [
+        FakeResponse({"access_token": "a"}),
+        FakeResponse({"raw": encoded, "threadId": "thread-42"}),
+    ]
+    msg = GmailService(USER).get_message("m1")
+    assert msg == {"raw": b"raw", "thread_id": "thread-42"}
+
+
 def test_get_or_create_label_reuses_existing(client, fake_http):
     from app.config import PROCESSED_LABEL
     from app.gmail_service import GmailService
@@ -134,9 +147,10 @@ def test_insert_rewritten_sets_base64_and_label(client, fake_http):
         FakeResponse({"access_token": "a"}),
         FakeResponse({"id": "new"}),
     ]
-    GmailService(USER).insert_rewritten(b"raw bytes", ["Label_1"])
+    GmailService(USER).insert_rewritten(b"raw bytes", ["Label_1"], thread_id="thread-42")
     payload = fake_http.calls[-1][3]["json"]
     assert payload["labelIds"] == ["Label_1"]
+    assert payload["threadId"] == "thread-42"
     assert base64.urlsafe_b64decode(payload["raw"] + "==") == b"raw bytes"
 
 
@@ -170,11 +184,11 @@ def test_sync_user_processes_and_trashes(client, monkeypatch):
             calls.append(("search", query, cap))
             return ["m1"]
 
-        def get_raw(self, message_id):
-            return _sample_raw()
+        def get_message(self, message_id):
+            return {"raw": _sample_raw(), "thread_id": "thread-m1"}
 
-        def insert_rewritten(self, raw, label_ids):
-            calls.append(("insert", label_ids))
+        def insert_rewritten(self, raw, label_ids, thread_id=None):
+            calls.append(("insert", label_ids, thread_id))
             assert b"big.bin" not in raw
 
         def trash(self, message_id):
@@ -189,8 +203,48 @@ def test_sync_user_processes_and_trashes(client, monkeypatch):
     assert result["processed"] == 1
     assert result["skipped"] == 0
     assert result["errors"] == []
+    assert ("insert", ["Label_1"], "thread-m1") in calls
     assert ("trash", "m1") in calls
     assert "mail" in calls
+    assert len(list_items(USER)) == 1
+
+
+def test_sync_user_is_idempotent(client, monkeypatch):
+    from app import sync as sync_module
+    from app.settings_store import user_settings_store
+    from app.storage import list_items
+
+    trashes = []
+
+    class FakeGmail:
+        def __init__(self, user_id):
+            pass
+
+        def get_or_create_label(self, name):
+            return "Label_1"
+
+        def search(self, query, cap):
+            return ["m1"]
+
+        def get_message(self, message_id):
+            return {"raw": _sample_raw(), "thread_id": "thread-m1"}
+
+        def insert_rewritten(self, raw, label_ids, thread_id=None):
+            pass
+
+        def trash(self, message_id):
+            trashes.append(message_id)
+
+    monkeypatch.setattr(sync_module, "GmailService", FakeGmail)
+    monkeypatch.setattr(sync_module, "send_download_email", lambda *a, **k: None)
+    user_settings_store.save(USER, 30, 1)
+
+    first = sync_module.sync_user(USER, max_messages=5)
+    second = sync_module.sync_user(USER, max_messages=5)
+    assert first["processed"] == 1
+    assert second["processed"] == 0
+    assert second["skipped"] == 1
+    assert trashes == ["m1"]
     assert len(list_items(USER)) == 1
 
 
@@ -210,12 +264,12 @@ def test_sync_user_isolates_per_message_errors(client, monkeypatch):
         def search(self, query, cap):
             return ["bad", "good"]
 
-        def get_raw(self, message_id):
+        def get_message(self, message_id):
             if message_id == "bad":
                 raise RuntimeError("kapot")
-            return _sample_raw()
+            return {"raw": _sample_raw(), "thread_id": "thread-good"}
 
-        def insert_rewritten(self, raw, label_ids):
+        def insert_rewritten(self, raw, label_ids, thread_id=None):
             pass
 
         def trash(self, message_id):

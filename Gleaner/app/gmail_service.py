@@ -17,6 +17,10 @@ class GmailAuthError(Exception):
     """Refresh token missing or revoked: the user must re-authorise."""
 
 
+class GmailForbidden(Exception):
+    """Gmail API returned 403 Forbidden (e.g. missing gmail.modify, API disabled, not a test user)."""
+
+
 class GmailService:
     def __init__(self, user_id: str):
         self.user_id = user_id
@@ -63,6 +67,13 @@ class GmailService:
             )
         if resp.status_code == 401:
             raise GmailAuthError("Gmail-autorisatie verlopen; log opnieuw in met Google")
+        if resp.status_code == 403:
+            raise GmailForbidden(
+                "Gmail 403 Forbidden voor " + method + " " + path +
+                ": controleer de gmail.modify-scope (her-login met Google, "
+                "prompt=consent, access_type=offline), dat de Gmail API aanstaat "
+                "en dat het account een toegestane test user is. " + resp.text
+            )
         resp.raise_for_status()
         return resp.json() if resp.content else {}
 
@@ -80,12 +91,23 @@ class GmailService:
                 break
         return ids[:cap]
 
-    def get_raw(self, message_id: str) -> bytes:
+    def get_message(self, message_id: str) -> dict:
+        """Return ``{raw, thread_id}`` for a message.
+
+        ``threadId`` is required to insert the rewritten copy into the same
+        conversation; using the message id as a stand-in splits the thread.
+        """
         data = self._request("GET", f"/messages/{message_id}", params={"format": "raw"})
         raw = data.get("raw")
         if not raw:
             raise RuntimeError("Gmail message has no raw content")
-        return base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+        return {
+            "raw": base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)),
+            "thread_id": data.get("threadId") or message_id,
+        }
+
+    def get_raw(self, message_id: str) -> bytes:
+        return self.get_message(message_id)["raw"]
 
     def get_or_create_label(self, name: str = PROCESSED_LABEL) -> str:
         data = self._request("GET", "/labels")
@@ -99,10 +121,13 @@ class GmailService:
         })
         return created["id"]
 
-    def insert_rewritten(self, raw: bytes, label_ids: list[str] | None = None) -> dict:
+    def insert_rewritten(self, raw: bytes, label_ids: list[str] | None = None,
+                         thread_id: str | None = None) -> dict:
         body = {"raw": base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")}
         if label_ids:
             body["labelIds"] = label_ids
+        if thread_id:
+            body["threadId"] = thread_id
         return self._request("POST", "/messages", json=body)
 
     def trash(self, message_id: str) -> dict:
