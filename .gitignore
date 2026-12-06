@@ -7,6 +7,7 @@ credentials.json
 *.log
 .DS_Store
 *.js
+!scripts/*.js
 creds.json
 graphify-out/
 /data/gmail-attachments/
