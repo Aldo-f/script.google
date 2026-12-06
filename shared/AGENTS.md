@@ -12,12 +12,25 @@ Waterfall (`callAI`): **Gemini (multi-key) → FreeLLMAPI → OpenRouter → cal
 |---|---|
 | `getGeminiApiKeys()` | Parse comma-separated `GEMINI_API_KEY` from Script Properties |
 | `getFreeLLMApiKey()` / `getOpenRouterApiKey()` | Read the other Script Properties |
-| `callGemini(prompt, opts)` | Gemini `generateContent`; rotates through keys, `CONFIG.GEMINI_MODEL` |
+| `callGemini(prompt, opts)` | Gemini `generateContent`; rotates `keys × models` |
+| `rankGeminiModels_(models)` | Pure ranking of stable `gemini-*-flash` / `-flash-lite` models |
+| `getGeminiModelCandidates(apiKey)` | Cached `models.list` discovery for one key |
+| `resolveGeminiModels(apiKey)` | Pin → cached winner → discovered → static fallbacks |
+| `clearGeminiModelCache()` | Manual reset of discovery/winner caches (after key rotation) |
 | `callFreeLLM(prompt, opts)` | OpenAI-compatible FreeLLMAPI, `CONFIG.FREE_LLM_API_URL` + `FREE_LLM_MODEL` |
 | `callOpenRouter(prompt, opts)` | OpenRouter chat completions, `CONFIG.OPENROUTER_MODEL` |
 | `callAI(prompt, opts)` | Tries the three in order, logs `[WARN]`, throws `All AI providers failed` |
 
-Expected `CONFIG` keys in each project's `Code.gs`: `GEMINI_MODEL`, `FREE_LLM_API_URL`, `FREE_LLM_MODEL`, `OPENROUTER_API_URL` (optional), `OPENROUTER_MODEL`.
+Expected `CONFIG` keys in each project's `Code.gs`: `GEMINI_MODEL`, `GEMINI_PREFER` (optional), `GEMINI_MODEL_CACHE_HOURS` (optional), `FREE_LLM_API_URL`, `FREE_LLM_MODEL`, `OPENROUTER_API_URL` (optional), `OPENROUTER_MODEL`.
+
+## GEMINI MODEL SELECTION
+
+- `CONFIG.GEMINI_MODEL` is `'auto'` in both projects: the newest stable Flash model the key can call is discovered via `GET /v1beta/models` and tried first. Set a concrete id (for example `gemini-3.5-flash`) to pin it and skip discovery.
+- Ranking keeps only `gemini-<major>.<minor>-flash` / `-flash-lite` entries that support `generateContent`. Preview, TTS, image, embedding, pro and codename models are excluded. Highest version wins; `CONFIG.GEMINI_PREFER` (`'flash'` default, or `'flash-lite'`) breaks ties within a version.
+- The discovered list is cached per API-key fingerprint in Script Properties for `GEMINI_MODEL_CACHE_HOURS` (default 24). The last model that answered is cached separately for 6 hours and tried first.
+- If discovery fails or every discovered model is unavailable (`404`/`429`/`5xx`), the chain continues through `gemini-flash-latest`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`.
+- Auth failures (`401`/`403`, or an API-key `400`) skip to the next key; other failures advance to the next model. The winning model is logged; keys never are.
+- The Gemini API has no “free” flag. Free-tier eligibility depends on the Google Cloud project; “auto” means “newest stable Flash this key can actually call”.
 
 ## CONVENTIONS
 
@@ -37,5 +50,5 @@ Expected `CONFIG` keys in each project's `Code.gs`: `GEMINI_MODEL`, `FREE_LLM_AP
 - `npm run push:label` / `push:followup` run `prepush:*` → `scripts/sync-ai-providers.js` first, so the project copies are refreshed before clasp pushes them. Running `clasp push` by hand skips that step.
 - `npm run validate` compares each project `AIProviders.gs` with `shared/` and fails on any difference. If it fails, run `npm run sync:ai`.
 - CI (`validate.yml` and `clasp-sync.yml`) runs `sync-ai-providers.js` before validating/pushing.
-- `LabelReminder/Code.gs` uses `gemini-2.5-flash`; `FollowUpReminder/Code.gs` uses `gemini-3.5-flash`, and the shared fallback is `gemini-2.0-flash`. Verify the model id is valid for the Gemini API before blaming the waterfall for failures.
+- Both projects use `GEMINI_MODEL: 'auto'`. Model ids rot quickly (`gemini-2.5-flash` now returns `404` for new users), so hardcoding one is the main cause of waterfall failures. Use `clearGeminiModelCache()` after rotating `GEMINI_API_KEY`.
 - `X-Title` and `OPENROUTER_API_URL` are now shared defaults (`script.google`, `https://openrouter.ai/api/v1/chat/completions`) with per-project overrides via `CONFIG`.

@@ -37,10 +37,12 @@ const CONFIG = {
   TICKET_REGEX: /[A-Z]{2,}-\d{4,}/g,
   MAX_REMINDERS:  0,
 
-  // AI Providers — waterfall: FreeLLMAPI first, then Gemini
+  // AI Providers — waterfall: Gemini → FreeLLMAPI → OpenRouter → fallback template
   FREE_LLM_API_URL: 'https://freellm.aldof.duckdns.org/v1/chat/completions',
   FREE_LLM_MODEL:   'auto',
-  GEMINI_MODEL:     'gemini-3.5-flash',
+  GEMINI_MODEL:     'auto',  // Newest usable gemini-*-flash; set a concrete id to pin
+  GEMINI_PREFER:    'flash',  // 'flash' or 'flash-lite' when versions tie
+  GEMINI_MODEL_CACHE_HOURS: 24,  // How long a discovered model list is reused
 
   WATCHLIST: [
     {

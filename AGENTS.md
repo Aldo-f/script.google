@@ -35,6 +35,8 @@ Tooling state, not product code: `.beads/`, `.omo/`, `.hermes/`, `.codegraph/`, 
 
 `GEMINI_API_KEY` (comma-separated, primary) · `FREE_LLM_API_KEY` (optional) · `OPENROUTER_API_KEY` (optional). Fallback template when all AI providers fail. `setup()` in each `Code.gs` logs missing keys.
 
+Gemini models are auto-discovered (`CONFIG.GEMINI_MODEL: 'auto'`): newest stable `gemini-*-flash` first, with Flash-Lite and static fallbacks. Set a concrete id to pin; run `clearGeminiModelCache()` after rotating keys. See [shared/AGENTS.md](shared/AGENTS.md).
+
 ## GAS projects
 
 - **LabelReminder** — `remind-every/{N}{unit}` (`week/weeks/day/month/year`, NL variants too); replied threads auto-pause to `remind-every/on-hold`; `CONFIG.CREATE_DRAFTS` is `true` by default. Trigger: every 6h.

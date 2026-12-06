@@ -22,7 +22,7 @@ Automated follow-up of AWV notification cases for the municipality of Merelbeke-
 | `Code.gs` | Main logic (~971 lines): CONFIG, digests, escalations, PDF, email |
 | `Test.gs` | 17 test suites, `runAllTests()` / `runAllTestsMaster()` |
 | `TestCore.gs` | 12 workflow suites (mocked Gmail), `runAllCoreTests()` |
-| `AIProviders.test.gs` | 6 integration tests, `runAllAITests()` — exercises the real AI waterfall |
+| `AIProviders.test.gs` | 11 integration tests, `runAllAITests()` — model ranking/discovery mocks + live AI waterfall |
 | `appsscript.json` | Manifest: Gmail v1, V8, 6 OAuth scopes |
 
 ## CONVENTIONS
@@ -44,9 +44,9 @@ Automated follow-up of AWV notification cases for the municipality of Merelbeke-
 - **Do NOT** leave `testEscalationDraft()` drafts in Gmail — they bypass `DRY_RUN` and always create real drafts.
 
 ## PITFALLS
-- **`AIProviders.gs` is the deployed copy**, not `shared/AIProviders.gs`: `.clasp.json` `filePushOrder` lists the local file, and `npm run push:followup` runs inside this directory. The copies have diverged (different `X-Title`; LabelReminder has extra OpenRouter/Gemini defaults). Decide ownership before editing either copy.
-- `GEMINI_MODEL` is `gemini-3.5-flash` here (LabelReminder uses `gemini-2.5-flash`). If the waterfall fails, verify the model id against the Gemini API before changing code.
-- `AIProviders.test.gs` makes **real network calls** and spends quota; never wire it into a scheduled trigger.
+- **`AIProviders.gs` is generated**: edit `shared/AIProviders.gs`, then run `npm run sync:ai` (or any `push:*`). `npm run validate` fails if this copy differs.
+- `CONFIG.GEMINI_MODEL` is `'auto'` (newest usable stable Flash, then Flash-Lite, then static fallbacks). Do not pin a model id unless debugging; old ids return `404` (`gemini-2.5-flash` already does).
+- `AIProviders.test.gs` mixes mocked discovery/ranking tests with **real network calls** (`testCallFreeLLM`, `testCallGemini`, `testCallAIWaterfall`, `testGenerateReminderText`, `testRewriteProse`) and spends quota; never wire it into a scheduled trigger.
 
 ## KEY FILES
 ```

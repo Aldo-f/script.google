@@ -7,7 +7,7 @@
 | Project | Test File | Purpose | Suites |
 |---------|-----------|---------|--------|
 | **FollowUpReminder** | `Test.gs` | Core parsing/extraction/building functions | 19 |
-| **FollowUpReminder** | `AIProviders.test.gs` | AI waterfall integration tests | 7 |
+| **FollowUpReminder** | `AIProviders.test.gs` | Gemini ranking/discovery mocks + live AI waterfall | 11 |
 | **FollowUpReminder** | `TestCore.gs` | Core workflow functions (new) | 18 |
 | **LabelReminder** | `Test.gs` | Core parsing/language/fallback functions | 14 |
 | **LabelReminder** | `TestCore.gs` | Core workflow functions (new) | 16 |
@@ -43,6 +43,7 @@ The GitHub Actions workflow (`.github/workflows/validate.yml`) has a **disabled*
 |-------------------|--------|-------|
 | Pure parsing/extraction | ✅ Well covered | Test.gs files |
 | AI waterfall | ✅ Covered | AIProviders.test.gs |
+| Gemini model ranking/discovery | ✅ Covered | Mocked `models.list` + `generateContent`; excludes preview/TTS/image, tests 503/404 fallback and winner caching |
 | Core workflow (checkReminders, checkDigests, etc.) | 🔄 Stubs added | TestCore.gs - mocks need improvement |
 | GmailApp integration | ❌ Not testable in CI | Requires real Gmail access |
 | Trigger/setup functions | 🔄 Stubs added | TestCore.gs - function existence only |

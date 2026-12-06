@@ -49,6 +49,6 @@ LabelReminder/
 ```
 
 ## PITFALLS
-- **`AIProviders.gs` is the deployed copy**, not `shared/AIProviders.gs`: `.clasp.json` `filePushOrder` lists the local file, and `npm run push:label` runs inside this directory. It already adds `OPENROUTER_API_URL` and a `gemini-2.0-flash` default that `shared/` lacks. Decide ownership before editing either copy.
+- **`AIProviders.gs` is generated**: edit `shared/AIProviders.gs`, then run `npm run sync:ai` (or any `push:*`). `npm run validate` fails if this copy differs.
 - The empty `TestIrritation.gs` was removed from the project and `filePushOrder`; `TestIrritationCombined.gs` / `TestIrritationCount.gs` remain.
-- `GEMINI_MODEL` here is `gemini-2.5-flash` (FollowUpReminder uses a different id); verify against the Gemini API before debugging the waterfall.
+- `CONFIG.GEMINI_MODEL` is `'auto'` (newest usable stable Flash). Do not pin a model id unless debugging; old ids return `404` (`gemini-2.5-flash` already does).
