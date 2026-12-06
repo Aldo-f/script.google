@@ -22,10 +22,10 @@ uvicorn app.main:app --reload          # http://localhost:8000
 pytest -q --ignore=tests/e2e        # 81 passed; plain pytest adds 2 live-server errors
 ```
 
-`app/config.py` calls `settings.validate()` at import, so the app **refuses to start** without `USER_MASTER_KEY` and `SIGNING_SECRET`. `.env` is not loaded automatically.
-
-Docker: `docker build -t gleaner-webhook:v11 .` (runs as UID 1000, listens on 8000, `/health`).
-Helm: the chart is **not in this repo** — it lives in the external `08-infra-k3s` chart `gleaner-webhook`. (`Gleaner/helm/` was removed.)
+- In this workspace the populated venv is `venv/` (not `.venv/`): use `venv/bin/python -m pytest -q --ignore=tests/e2e`.
+- `app/main.py` calls `settings.validate()` at import, so the app **refuses to start** without `USER_MASTER_KEY` and `SIGNING_SECRET`. `.env` is not loaded automatically (`docker-compose.yml` passes env vars explicitly).
+- Docker: `docker build -t gleaner-webhook:v11 .` (runs as UID 1000, listens on 8000, `/health`). Local stack: `docker-compose.yml`.
+- Helm: the chart is **not in this repo** — it lives in the external `08-infra-k3s` chart `gleaner-webhook`. (`Gleaner/helm/` was removed.)
 
 ## ARCHITECTURE
 
