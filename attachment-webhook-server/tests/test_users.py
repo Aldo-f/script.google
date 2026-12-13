@@ -148,3 +148,19 @@ def test_rotate_and_revoke_roll_back_when_persist_fails(store, monkeypatch):
         store.revoke_download("alice@example.com", "dl-1")
     from app.crypto import tenant_hash
     assert not store.is_download_revoked(tenant_hash("alice@example.com"), "dl-1")
+
+
+def test_grandfathered_mixed_case_id_blocks_case_variant_duplicate(store, tmp_path):
+    """A pre-normalization record "Alice@Example.com" must reject
+    add_user("alice@example.com") instead of creating a second tenant."""
+    import app.users as users_mod
+
+    (tmp_path / "users.json").write_text(json.dumps({"users": [{
+        "user_id": "Alice@Example.com",
+        "token_sha256": users_mod.token_hash("legacy-token"),
+        "created": 1, "revoked": False, "revoked_downloads": [],
+    }]}))
+    store.load()
+    with pytest.raises(ValueError):
+        store.add_user("alice@example.com")
+    assert len(store._users) == 1

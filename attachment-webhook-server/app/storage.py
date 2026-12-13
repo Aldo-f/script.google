@@ -1,5 +1,6 @@
 """Tenant-scoped, encrypted attachment storage."""
 import base64
+import contextlib
 import io
 import json
 import os
@@ -14,7 +15,13 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from .config import settings
-from .crypto import decrypt_bytes, encrypt_bytes, tenant_hash
+from .crypto import (
+    decrypt_bytes,
+    decrypt_bytes_for_purpose,
+    encrypt_bytes,
+    encrypt_bytes_for_purpose,
+    tenant_hash,
+)
 
 _TENANT_RE = re.compile(r"^[0-9a-f]{32}$")
 _DOWNLOAD_ID_RE = re.compile(r"^[A-Za-z0-9 _.-]+$")
@@ -136,6 +143,28 @@ def atomic_write(path: Path, data: bytes) -> None:
 _atomic_write = atomic_write
 
 
+@contextlib.contextmanager
+def _file_lock(path: Path):
+    """Exclusive advisory lock (flock) for cross-process serialization.
+
+    Thread locks do not help when two server processes share one
+    STORAGE_ROOT (e.g. during a rolling deploy). On platforms without
+    fcntl this degrades to a no-op.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    handle = open(path, "a+")
+    try:
+        try:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        except ImportError:  # pragma: no cover - non-POSIX
+            pass
+        yield
+    finally:
+        handle.close()
+
+
 def sanitize_filename(name: str) -> str:
     cleaned = "".join(
         c if c.isascii() and (c.isalnum() or c in "._- ") else "_" for c in name
@@ -232,7 +261,8 @@ def save_email(user_id: str, payload: WebhookPayload) -> SavedDownload:
     a webhook retry reuses the existing archive instead of duplicating it.
     """
     tenant = tenant_hash(user_id)
-    with _tenant_lock(tenant):
+    lock_path = settings.STORAGE_ROOT / "users" / ".save-locks" / f"{tenant}.lock"
+    with _tenant_lock(tenant), _file_lock(lock_path):
         return _save_email_locked(user_id, payload)
 
 
@@ -276,11 +306,6 @@ def _save_email_locked(user_id: str, payload: WebhookPayload) -> SavedDownload:
     attachment_bytes = sum(n["size"] for n in names)
 
     folder = _folder_name(payload.messageId, payload.subject, payload.date)
-    download_id, counter = folder, 1
-    while (base / download_id).exists():
-        download_id = f"{folder}_{counter}"
-        counter += 1
-    validate_download_id(download_id)
 
     meta = {
         "threadId": payload.threadId,
@@ -303,14 +328,27 @@ def _save_email_locked(user_id: str, payload: WebhookPayload) -> SavedDownload:
     encrypted_meta = encrypt_bytes(json.dumps(meta).encode(), user_id)
 
     base.mkdir(parents=True, exist_ok=True, mode=0o700)
-    email_dir = base / download_id
+    # Claim the item directory atomically. If another process/request won
+    # the same download_id first, pick the next suffix — never delete a
+    # directory this attempt did not create (that could remove the
+    # winner's completed archive).
+    download_id, counter = folder, 1
+    while True:
+        validate_download_id(download_id)
+        email_dir = base / download_id
+        try:
+            email_dir.mkdir(mode=0o700)
+            break
+        except FileExistsError:
+            download_id = f"{folder}_{counter}"
+            counter += 1
     try:
-        email_dir.mkdir(parents=True, mode=0o700)
         os.chmod(email_dir, 0o700)
         atomic_write(email_dir / f"{download_id}-attachments.zip.enc", encrypted_zip)
         atomic_write(email_dir / "meta.json.enc", encrypted_meta)
     except BaseException:
-        # Never leave a half-written item behind.
+        # Never leave a half-written item behind. email_dir was created by
+        # this attempt above, so removing it cannot touch anyone else's.
         shutil.rmtree(email_dir, ignore_errors=True)
         raise
 
@@ -435,10 +473,15 @@ def purge_expired(max_age_days: int | None = None) -> list[str]:
 # ─── notification outbox ────────────────────────────────────────────────────
 # Durable queue of download-notification emails that failed to send. Entries
 # hold only (tenant, download_id) plus retry bookkeeping — never the signed
-# URL or other plaintext metadata; everything needed to re-send is rebuilt
-# from the item's encrypted metadata at retry time.
+# URL. The download_id embeds the email subject, so the whole outbox file is
+# Fernet-encrypted at rest (purpose-bound key) like archive payloads; the
+# legacy plaintext notification-outbox.json is migrated on first load and
+# removed. Everything needed to re-send is rebuilt from the item's encrypted
+# metadata at retry time.
 
-_OUTBOX_NAME = "notification-outbox.json"
+_OUTBOX_NAME = "notification-outbox.json.enc"
+_LEGACY_OUTBOX_NAME = "notification-outbox.json"
+_OUTBOX_PURPOSE = "notification-outbox"
 _outbox_lock = threading.Lock()
 
 
@@ -446,27 +489,57 @@ def _outbox_path() -> Path:
     return settings.STORAGE_ROOT / _OUTBOX_NAME
 
 
-def _load_outbox() -> list[dict]:
-    path = _outbox_path()
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text())
-    except (ValueError, UnicodeDecodeError):
-        return []
-    entries = data.get("pending", []) if isinstance(data, dict) else []
+def _legacy_outbox_path() -> Path:
+    return settings.STORAGE_ROOT / _LEGACY_OUTBOX_NAME
+
+
+@contextlib.contextmanager
+def _outbox_guard():
+    """Serialize outbox access across threads and processes."""
+    with _outbox_lock, _file_lock(settings.STORAGE_ROOT / ".notification-outbox.lock"):
+        yield
+
+
+def _parse_outbox(data: bytes) -> list[dict]:
+    parsed = json.loads(data)
+    entries = parsed.get("pending", []) if isinstance(parsed, dict) else []
     return [e for e in entries if isinstance(e, dict) and e.get("tenant") and e.get("download_id")]
 
 
+def _load_outbox() -> list[dict]:
+    """Load entries (caller must hold _outbox_guard). Migrates legacy plaintext."""
+    path = _outbox_path()
+    if path.exists():
+        try:
+            return _parse_outbox(decrypt_bytes_for_purpose(path.read_bytes(), _OUTBOX_PURPOSE))
+        except (ValueError, UnicodeDecodeError):
+            return []
+    legacy = _legacy_outbox_path()
+    if legacy.exists():
+        try:
+            entries = _parse_outbox(legacy.read_bytes())
+        except (ValueError, UnicodeDecodeError):
+            return []
+        # Encrypt in place and drop the plaintext file so download ids
+        # (which contain email subjects) do not stay readable on disk.
+        _store_outbox(entries)
+        return entries
+    return []
+
+
 def _store_outbox(entries: list[dict]) -> None:
-    atomic_write(_outbox_path(), json.dumps({"pending": entries}, indent=2).encode())
+    payload = json.dumps({"pending": entries}, indent=2).encode()
+    atomic_write(_outbox_path(), encrypt_bytes_for_purpose(payload, _OUTBOX_PURPOSE))
+    legacy = _legacy_outbox_path()
+    if legacy.exists():
+        legacy.unlink()
 
 
 def enqueue_notification(tenant: str, download_id: str) -> None:
     """Queue a failed notification for retry (deduplicated per item)."""
     validate_tenant(tenant)
     validate_download_id(download_id)
-    with _outbox_lock:
+    with _outbox_guard():
         entries = _load_outbox()
         if any(e["tenant"] == tenant and e["download_id"] == download_id for e in entries):
             return
@@ -483,12 +556,38 @@ def enqueue_notification(tenant: str, download_id: str) -> None:
 
 
 def pending_notifications() -> list[dict]:
-    with _outbox_lock:
+    with _outbox_guard():
         return [dict(e) for e in _load_outbox()]
 
 
+def claim_notification(tenant: str, download_id: str, lease_seconds: int = 600) -> bool:
+    """Atomically claim one entry for sending; False if already claimed.
+
+    Prevents concurrent maintenance/duplicate-webhook retry passes (in this
+    or another process) from sending the same notification twice. The lease
+    expires so a crashed sender does not wedge the entry forever; a failed
+    send clears the claim via record_notification_attempt.
+    """
+    now = datetime.now()
+    with _outbox_guard():
+        entries = _load_outbox()
+        for entry in entries:
+            if entry["tenant"] == tenant and entry["download_id"] == download_id:
+                claimed_until = entry.get("claimed_until")
+                if claimed_until:
+                    try:
+                        if datetime.fromisoformat(claimed_until) > now:
+                            return False
+                    except ValueError:
+                        pass
+                entry["claimed_until"] = (now + timedelta(seconds=lease_seconds)).isoformat()
+                _store_outbox(entries)
+                return True
+        return False
+
+
 def remove_notification(tenant: str, download_id: str) -> None:
-    with _outbox_lock:
+    with _outbox_guard():
         entries = [
             e for e in _load_outbox()
             if not (e["tenant"] == tenant and e["download_id"] == download_id)
@@ -497,14 +596,15 @@ def remove_notification(tenant: str, download_id: str) -> None:
 
 
 def record_notification_attempt(tenant: str, download_id: str, delay_seconds: int) -> int:
-    """Bump the attempt counter and schedule the next retry; returns attempts."""
-    with _outbox_lock:
+    """Bump the attempt counter, clear the claim, schedule next retry."""
+    with _outbox_guard():
         entries = _load_outbox()
         attempts = 0
         for entry in entries:
             if entry["tenant"] == tenant and entry["download_id"] == download_id:
                 entry["attempts"] = int(entry.get("attempts", 0)) + 1
                 attempts = entry["attempts"]
+                entry.pop("claimed_until", None)
                 entry["next_attempt_at"] = (
                     datetime.now() + timedelta(seconds=delay_seconds)
                 ).isoformat()

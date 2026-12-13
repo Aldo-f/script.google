@@ -20,6 +20,7 @@ from .crypto import tenant_hash
 from .emailer import send_download_email
 from .storage import (
     WebhookPayload,
+    claim_notification,
     delete_item,
     enqueue_notification,
     list_items,
@@ -45,10 +46,25 @@ user_store.load()
 
 _MAX_NOTIFICATION_ATTEMPTS = 100
 _maintenance_stop = threading.Event()
+_retry_lock = threading.Lock()
 _last_purge_at = 0.0
 
 
 def _retry_pending_notifications() -> int:
+    """Serialize retry passes, then re-send due queued notifications.
+
+    A second concurrent pass (maintenance loop vs duplicate webhook) returns
+    immediately; claim_notification additionally guards across processes.
+    """
+    if not _retry_lock.acquire(blocking=False):
+        return 0
+    try:
+        return _retry_pending_notifications_locked()
+    finally:
+        _retry_lock.release()
+
+
+def _retry_pending_notifications_locked() -> int:
     """Re-send queued notification emails whose backoff has elapsed.
 
     Entries store only (tenant, download_id); recipient/subject/sizes are
@@ -77,6 +93,8 @@ def _retry_pending_notifications() -> int:
             remove_notification(tenant, download_id)
             continue
         recipient = meta.get("notifyEmail") or user_id
+        if not claim_notification(tenant, download_id):
+            continue  # another pass/process is already sending this one
         try:
             delivered = send_download_email(
                 recipient,
@@ -613,8 +631,8 @@ def dashboard(request: Request, notice: str | None = None):
         context={
             "page_title": "Gleaner — My archives",
             "items": items,
-            "total_mb": f"{sum(i.zip_size for i in list_items(user_id)) / 1024 / 1024:.1f}",
-            "total_attachment_mb": f"{sum(i.attachment_bytes for i in list_items(user_id)) / 1024 / 1024:.1f}",
+            "total_mb": f"{sum(i['zip_size'] for i in items) / 1024 / 1024:.1f}",
+            "total_attachment_mb": f"{sum(i['attachment_bytes'] for i in items) / 1024 / 1024:.1f}",
             "user_email": user_id,
             "csrf_token": session["csrf"],
             "notice": notice,

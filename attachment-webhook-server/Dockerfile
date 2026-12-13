@@ -30,6 +30,7 @@ RUN mkdir -p /data/gmail-attachments/users && chown -R 1000:1000 /data \
         '#!/bin/sh' \
         'set -eu' \
         'root="${STORAGE_ROOT:-/data/gmail-attachments}"' \
+        'STORAGE_ROOT="$root"; export STORAGE_ROOT' \
         'mkdir -p "$root/users"' \
         'if [ "$(id -u)" = "0" ]; then' \
         '  chown 1000:1000 "$root" "$root/users"' \

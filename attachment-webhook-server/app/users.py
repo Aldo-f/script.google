@@ -95,7 +95,17 @@ class UserStore:
             raise
 
     def _find(self, user_id: str) -> dict | None:
-        return next((u for u in self._users if u["user_id"] == user_id), None)
+        # Compare normalized forms: grandfathered records may store a
+        # mixed-case id, and add_user("alice@example.com") must still be
+        # rejected as a duplicate of "Alice@Example.com" instead of
+        # creating a second account/tenant.
+        wanted = user_id.strip().lower() if isinstance(user_id, str) else user_id
+        return next(
+            (u for u in self._users
+             if isinstance(u.get("user_id"), str)
+             and u["user_id"].strip().lower() == wanted),
+            None,
+        )
 
     def _find_by_tenant(self, tenant: str) -> dict | None:
         return next((u for u in self._users if tenant_hash(u["user_id"]) == tenant), None)

@@ -65,7 +65,11 @@ class Settings:
     HOST = os.getenv("HOST", "0.0.0.0")
     PORT = int(os.getenv("PORT", "8000"))
 
-    STORAGE_ROOT = Path(os.getenv("STORAGE_ROOT", "/data/gmail-attachments")).resolve()
+    # An explicitly empty/blank STORAGE_ROOT means "use the default", matching
+    # the Docker entrypoint's ${STORAGE_ROOT:-...} expansion.
+    STORAGE_ROOT = Path(
+        (os.getenv("STORAGE_ROOT") or "").strip() or "/data/gmail-attachments"
+    ).resolve()
     # No localhost default: emailed links must point at the real deployment,
     # so validate() refuses to start until this is set explicitly.
     PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")

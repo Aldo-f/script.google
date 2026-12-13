@@ -56,16 +56,21 @@ const cssUrl =
   'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined' +
   ':opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200' +
   `&icon_names=${ICONS.join(',')}&display=block`;
-const css = await (
-  await fetch(cssUrl, {
-    headers: {
-      'User-Agent':
-        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
-    },
-  })
-).text();
+const cssRes = await fetch(cssUrl, {
+  headers: {
+    'User-Agent':
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+  },
+});
+if (!cssRes.ok) throw new Error(`Google Fonts CSS failed: HTTP ${cssRes.status}`);
+const css = await cssRes.text();
 const fontUrl = css.match(/url\((https:[^)]+)\)/)?.[1];
 if (!fontUrl) throw new Error(`no font URL in Google Fonts CSS: ${css}`);
-const font = Buffer.from(await (await fetch(fontUrl)).arrayBuffer());
+const fontRes = await fetch(fontUrl);
+if (!fontRes.ok) throw new Error(`font download failed: HTTP ${fontRes.status}`);
+const font = Buffer.from(await fontRes.arrayBuffer());
+if (font.subarray(0, 4).toString('latin1') !== 'wOF2') {
+  throw new Error('downloaded icon font is not woff2 (bad magic bytes)');
+}
 await writeFile(join(vendorDir, 'material-symbols-outlined.woff2'), font);
 console.log(`wrote app/static/vendor/material-symbols-outlined.woff2 (${font.length} B)`);

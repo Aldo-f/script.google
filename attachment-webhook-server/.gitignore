@@ -7,4 +7,6 @@ __pycache__/
 /data/
 users.json
 notification-outbox.json
+notification-outbox.json.enc
+.*.tmp
 *.enc

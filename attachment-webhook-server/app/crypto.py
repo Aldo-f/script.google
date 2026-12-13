@@ -58,16 +58,34 @@ def parse_envelope(token: bytes) -> bytes:
     return payload
 
 
-def fernet_for_hash(tenant: str) -> Fernet:
-    """Derive a Fernet instance bound to one tenant."""
+def fernet_for_info(info: str) -> Fernet:
+    """Derive a Fernet instance bound to an HKDF info label."""
     hkdf = HKDF(
         algorithm=hashes.SHA256(),
         length=32,
         salt=settings.USER_KEY_SALT.encode("utf-8"),
-        info=f"{tenant}:{_KEY_VERSION}".encode("utf-8"),
+        info=f"{info}:{_KEY_VERSION}".encode("utf-8"),
     )
     key = hkdf.derive(master_key_bytes())
     return Fernet(base64.urlsafe_b64encode(key))
+
+
+def fernet_for_hash(tenant: str) -> Fernet:
+    """Derive a Fernet instance bound to one tenant."""
+    return fernet_for_info(tenant)
+
+
+def encrypt_bytes_for_purpose(data: bytes, purpose: str) -> bytes:
+    """Encrypt with a purpose-bound key (e.g. the notification outbox)."""
+    return _ENVELOPE_PREFIX + fernet_for_info(purpose).encrypt(data)
+
+
+def decrypt_bytes_for_purpose(token: bytes, purpose: str) -> bytes:
+    payload = parse_envelope(token)
+    try:
+        return fernet_for_info(purpose).decrypt(payload)
+    except InvalidToken as exc:
+        raise ValueError("decryption failed") from exc
 
 
 def encrypt_bytes(data: bytes, user_id: str) -> bytes:

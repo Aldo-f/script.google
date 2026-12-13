@@ -46,7 +46,7 @@ Required environment variables (the service refuses to start without them):
 | `SIGNING_SECRET` | HMAC for download links, sessions and CSRF tokens; minimum 16 characters |
 | `ADMIN_TOKEN` | protects `/admin/users` |
 | `PUBLIC_BASE_URL` | absolute http(s) public prefix for emailed links |
-| `SMTP_HOST` + `SMTP_FROM` | required for real notification email delivery. Empty `SMTP_HOST` is mock/dev mode (no mail sent, link only logged); `localhost` is a real relay attempt, not mock |
+| `SMTP_HOST` + `SMTP_FROM` | required for real notification email delivery. Empty `SMTP_HOST` is mock/dev mode (no mail sent; recipient logged only, never the signed link); `localhost` is a real relay attempt, not mock |
 
 Optional environment variables (all have defaults):
 
@@ -57,7 +57,7 @@ Optional environment variables (all have defaults):
 | `DOWNLOAD_TTL_HOURS` | signed-link lifetime (default 168; `0` = never) |
 | `RETENTION_DAYS` | delete old items (default `0` = never) |
 | `SECURE_COOKIES` | set `Secure` on session cookies (default true) |
-| `SMTP_PORT` / `SMTP_TLS` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM_NAME` | relay port (25), STARTTLS (false), optional relay auth, sender display name (`Gleaner`) |
+| `SMTP_PORT` / `SMTP_TLS` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM_NAME` | relay port (25), STARTTLS (false; certificate + hostname verification mandatory when enabled, so private-CA/self-signed relays will not deliver), optional relay auth (**requires `SMTP_TLS=true`** — credentials are never sent without TLS), sender display name (`Gleaner`) |
 
 Generate a user token:
 

@@ -164,9 +164,14 @@ def test_owner_can_revoke_via_session(client):
     token = _token(client, "alice@example.com")
     dl_id = client.post("/webhook/gmail-attachments", json=_payload(),
                         headers={"Authorization": f"Bearer {token}"}).json()["downloadId"]
-    login = client.post("/login", data={"token": token},
-                        headers={"Authorization": f"Bearer {token}"})
-    assert login.status_code == 200
+    # Browser path: GET /login sets the CSRF cookie, the form posts it back.
+    import re
+
+    page = client.get("/login")
+    csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+    login = client.post("/login", data={"token": token, "csrf_token": csrf},
+                        follow_redirects=False)
+    assert login.status_code == 303
     rev = client.post(f"/api/downloads/{quote(dl_id, safe='')}/revoke")
     assert rev.status_code == 200, rev.text
 
@@ -316,8 +321,12 @@ def test_failed_notification_is_queued_and_retried(client, monkeypatch, tmp_path
     assert len(pending) == 1
     assert pending[0]["download_id"] == r.json()["downloadId"]
     # The signed URL (a bearer credential) is not persisted in the outbox.
-    outbox_text = (tmp_path / "notification-outbox.json").read_text()
-    assert "sig=" not in outbox_text and "/download/" not in outbox_text
+    # Outbox is encrypted: download_id (embeds subject) not plaintext.
+    assert not (tmp_path / "notification-outbox.json").exists()
+    outbox_raw = (tmp_path / "notification-outbox.json.enc").read_bytes()
+    assert outbox_raw.startswith(b"GLEANER-v1:")
+    assert b"sig=" not in outbox_raw and b"/download/" not in outbox_raw
+    assert r.json()["downloadId"].encode() not in outbox_raw
 
     sent = []
     monkeypatch.setattr(main_mod, "send_download_email",
@@ -349,8 +358,18 @@ def test_login_csrf_cannot_be_bypassed_by_omitting_field(client):
     # Browser flow: GET sets the cookie, the hidden field must match it.
     page = client.get("/login")
     csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+    # Missing field: rejected.
     assert client.post("/login", data={"token": token},
                        follow_redirects=False).status_code == 403
+    # Mismatched field value with the valid cookie: also rejected, so the
+    # cookie-to-field comparison itself is exercised.
+    page = client.get("/login")
+    csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+    assert csrf
+    assert client.post(
+        "/login", data={"token": token, "csrf_token": "wrong-" + csrf},
+        follow_redirects=False,
+    ).status_code == 403
     # That 403 rotated the login CSRF cookie; fetch a fresh pair.
     page = client.get("/login")
     csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
@@ -463,3 +482,38 @@ def test_vendored_frontend_assets_served(client):
     assert "esm.sh" not in page.text
     assert "fonts.googleapis.com" not in page.text
     assert "fonts.gstatic.com" not in page.text
+
+
+def test_concurrent_retry_passes_send_notification_once(client, monkeypatch):
+    import threading
+
+    import app.main as main_mod
+    from app.storage import pending_notifications
+
+    monkeypatch.setattr(main_mod, "send_download_email", lambda *a, **k: False)
+    token = _token(client, "alice@example.com")
+    r = client.post("/webhook/gmail-attachments", json=_payload(),
+                    headers={"Authorization": f"Bearer {token}"})
+    assert r.json()["notificationQueued"] is True
+    assert len(pending_notifications()) == 1
+
+    sent = []
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_send(*args, **kwargs):
+        sent.append(args)
+        started.set()
+        release.wait(timeout=5)
+        return True
+
+    monkeypatch.setattr(main_mod, "send_download_email", slow_send)
+    first = threading.Thread(target=main_mod._retry_pending_notifications)
+    first.start()
+    assert started.wait(timeout=5)
+    # Second pass while the first is mid-send must not send again.
+    assert main_mod._retry_pending_notifications() == 0
+    release.set()
+    first.join(timeout=5)
+    assert len(sent) == 1
+    assert pending_notifications() == []

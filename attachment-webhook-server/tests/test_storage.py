@@ -202,7 +202,9 @@ def test_notification_outbox_roundtrip(storage, tmp_path):
     assert storage.pending_notifications()[0]["attempts"] == 1
     storage.remove_notification(tenant, "some-item")
     assert storage.pending_notifications() == []
-    assert (tmp_path / "notification-outbox.json").exists()
+    assert (tmp_path / "notification-outbox.json.enc").exists()
+    assert not (tmp_path / "notification-outbox.json").exists()
+    assert b"some-item" not in (tmp_path / "notification-outbox.json.enc").read_bytes()
 
 
 def test_purge_removes_old_orphan_dirs(storage, tmp_path):
@@ -220,3 +222,46 @@ def test_purge_removes_old_orphan_dirs(storage, tmp_path):
     removed = storage.purge_expired(1)
     assert removed == [f"{tenant}/orphan-item"]
     assert not orphan.exists()
+
+
+def test_save_collision_never_deletes_existing_archive(storage, tmp_path):
+    """A pre-existing item dir (another process won the id) is left intact
+    and the new save lands under the next suffix instead of deleting it."""
+    first = storage.save_email("alice@example.com", _payload(storage, message_id="m1111111111"))
+    tenant = storage.tenant_hash("alice@example.com")
+    winner_dir = tmp_path / "users" / tenant / first.download_id
+    winner_zip = (winner_dir / f"{first.download_id}-attachments.zip.enc").read_bytes()
+    second = storage.save_email(
+        "alice@example.com", _payload(storage, message_id="m1111111111x")
+    )
+    assert second.download_id != first.download_id
+    assert (winner_dir / f"{first.download_id}-attachments.zip.enc").read_bytes() == winner_zip
+    assert storage.read_zip("alice@example.com", first.download_id)
+    assert storage.read_zip("alice@example.com", second.download_id)
+
+
+def test_outbox_claim_is_exclusive_and_released_on_attempt(storage):
+    tenant = storage.tenant_hash("alice@example.com")
+    storage.enqueue_notification(tenant, "item-1")
+    assert storage.claim_notification(tenant, "item-1") is True
+    assert storage.claim_notification(tenant, "item-1") is False
+    assert storage.record_notification_attempt(tenant, "item-1", 60) == 1
+    assert storage.claim_notification(tenant, "item-1") is True
+    assert storage.claim_notification(tenant, "missing") is False
+
+
+def test_legacy_plaintext_outbox_is_migrated_and_removed(storage, tmp_path):
+    import json as _json
+
+    tenant = storage.tenant_hash("alice@example.com")
+    legacy = tmp_path / "notification-outbox.json"
+    legacy.write_text(_json.dumps({"pending": [{
+        "tenant": tenant, "download_id": "2026-01-02 - Secret Subject - abc",
+        "attempts": 0, "created_at": "2026-01-02T10:00:00",
+        "next_attempt_at": "2026-01-02T10:00:00",
+    }]}))
+    pending = storage.pending_notifications()
+    assert len(pending) == 1
+    assert not legacy.exists()
+    enc = (tmp_path / "notification-outbox.json.enc").read_bytes()
+    assert b"Secret Subject" not in enc

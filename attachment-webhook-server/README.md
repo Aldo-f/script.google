@@ -71,7 +71,11 @@ ciphertext = "GLEANER-v1:" + Fernet(key).encrypt(plaintext)
 
 The version is fixed; there is no rotation machinery or legacy-data migration.
 The server decrypts archive payloads in memory; no plaintext attachment or
-archive metadata is written to the PVC. Changing `USER_KEY_SALT` or losing
+archive metadata is written to the PVC. The notification outbox
+(`notification-outbox.json.enc`, purpose-bound HKDF info
+`notification-outbox:v1`) is encrypted the same way, because download ids
+embed email subjects; a legacy plaintext `notification-outbox.json` is
+migrated to the encrypted file and removed on first load. Changing `USER_KEY_SALT` or losing
 `USER_MASTER_KEY` makes existing ciphertext unreadable, so back up
 `USER_MASTER_KEY` before enabling uploads.
 
@@ -90,7 +94,7 @@ can read the PVC.
 | `SIGNING_SECRET` | yes | HMAC for download links, sessions and CSRF tokens; **minimum 16 characters** |
 | `ADMIN_TOKEN` | yes | protects `/admin/users` |
 | `PUBLIC_BASE_URL` | yes | absolute http(s) prefix for emailed links; no usable default in production |
-| `SMTP_HOST` | for real delivery | SMTP relay host. **Empty = mock/dev mode: no email is sent**, the link is only logged. `localhost` is a real relay attempt, not mock mode |
+| `SMTP_HOST` | for real delivery | SMTP relay host. **Empty = mock/dev mode: no email is sent**; only the recipient is logged, never the signed link. `localhost` is a real relay attempt, not mock mode |
 | `SMTP_FROM` | for real delivery | notification sender address |
 | `USER_KEY_SALT` | no (recommended) | HKDF salt, default `gleaner-v1`; set it before first upload — changing it invalidates ciphertext |
 | `STORAGE_ROOT` | no | PVC mount, default `/data/gmail-attachments` |
@@ -98,8 +102,8 @@ can read the PVC.
 | `RETENTION_DAYS` | no | purge old items, default `0` = never |
 | `SECURE_COOKIES` | no | set `Secure` on session cookies, default `true` |
 | `SMTP_PORT` | no | default `25` |
-| `SMTP_TLS` | no | default `false` |
-| `SMTP_USER`, `SMTP_PASSWORD` | no | SMTP auth, only if the relay requires it |
+| `SMTP_TLS` | no | default `false`; when `true`, STARTTLS with mandatory certificate + hostname verification (private-CA/self-signed relays will not deliver). **Required (`true`) when `SMTP_USER`/`SMTP_PASSWORD` are set** |
+| `SMTP_USER`, `SMTP_PASSWORD` | no | SMTP auth, only if the relay requires it; requires `SMTP_TLS=true`, otherwise every send is refused |
 | `SMTP_FROM_NAME` | no | notification sender display name, default `Gleaner` |
 
 The service refuses to start if a required value is missing, too short
