@@ -11,7 +11,7 @@ def crypto(monkeypatch, tmp_path):
     monkeypatch.setenv("SIGNING_SECRET", "test-signing-secret")
     monkeypatch.setenv("ADMIN_TOKEN", "admin-secret")
     monkeypatch.setenv("PUBLIC_BASE_URL", "http://localhost:8000")
-    monkeypatch.setenv("SMTP_HOST", "localhost")
+    monkeypatch.setenv("SMTP_HOST", "")  # explicit mock mode
     import app.config as cfg
     importlib.reload(cfg)
     import app.crypto as crypto_mod
@@ -23,7 +23,9 @@ def test_tenant_hash_is_stable_and_email_free(crypto):
     h = crypto.tenant_hash("alice@example.com")
     assert h == crypto.tenant_hash("alice@example.com")
     assert len(h) == 32
-    assert "alice" not in h
+    # Pure lowercase hex: no part of the email address can appear in it.
+    import re
+    assert re.fullmatch(r"[0-9a-f]{32}", h)
 
 
 def test_roundtrip(crypto):
@@ -70,3 +72,19 @@ def test_fixed_v1_prefix_and_malformed_ciphertext(crypto):
         crypto.parse_envelope(b"GLEANER-v1")
     with pytest.raises(ValueError):
         crypto.parse_envelope(b"GLEANER-vX:token")
+
+
+def test_decode_master_key_is_strict(crypto):
+    import base64
+
+    raw = bytes(range(32))
+    encoded = base64.urlsafe_b64encode(raw).decode()
+    assert crypto.decode_master_key(encoded) == raw
+    assert crypto.decode_master_key(encoded.rstrip("=")) == raw
+    assert crypto.decode_master_key(raw.hex()) == raw
+    # Characters outside the base64 alphabet must be rejected, not silently
+    # discarded (which would derive a different key than the operator set).
+    for bad in (encoded + "!", "not a key!!", encoded[:10] + " " + encoded[10:],
+                "ab" * 16 + "**"):
+        with pytest.raises(RuntimeError):
+            crypto.decode_master_key(bad)

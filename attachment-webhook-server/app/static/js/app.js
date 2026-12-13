@@ -1,6 +1,27 @@
 // Gleaner UI — pinned Material Web Components from esm.sh.
 // Plain HTML controls remain usable if the CDN is unavailable.
+//
+// TODO(self-host): this executes third-party code in the authenticated origin.
+// Pinning the exact version limits drift but does not remove that trust, and
+// SRI cannot cover a dynamic import() module graph. To self-host: bundle the
+// five components below from @material/web@2.5.0 (e.g. `npm pack` the package
+// and bundle with esbuild/rollup), serve the bundle under /static/vendor/,
+// point MW_BASE at it, self-host the Material Symbols font the same way, then
+// tighten CSP to script-src 'self' (dropping esm.sh/fonts.googleapis.com).
 const MW_BASE = 'https://esm.sh/@material/web@2.5.0';
+
+// Material Symbols are ligatures: until the icon font loads (or if it fails),
+// the raw text ("admin_panel_settings") would show. app.css keeps icons
+// visibility:hidden; reveal them only once the font is actually available.
+// Icons are decorative (aria-hidden, labelled controls), so if the font never
+// loads they simply stay hidden instead of showing ligature text.
+if (document.fonts && document.fonts.load) {
+  document.fonts.load('24px "Material Symbols Outlined"')
+    .then((faces) => {
+      if (faces.length) document.body.classList.add('icons-ready');
+    })
+    .catch(() => { /* leave icons hidden */ });
+}
 
 // Only import components the pages actually use — one bad import would break
 // the whole module, and unused components just add weight.
@@ -17,6 +38,18 @@ let materialReady = false;
 async function loadMaterial() {
   await Promise.all(COMPONENTS.map((path) => import(`${MW_BASE}/${path}`)));
   materialReady = true;
+  // Forms rely on native validation (no novalidate). In Material mode the
+  // native input is display:none, and an invalid hidden control blocks
+  // submission silently ("not focusable"). Move the constraints to the
+  // visible Material field and relax the hidden native input; its value is
+  // kept in sync and is still what gets submitted.
+  document.querySelectorAll('[data-sync-to]').forEach((visual) => {
+    const native = document.getElementById(visual.dataset.syncTo);
+    if (!native) return;
+    if (native.required) visual.required = true;
+    native.removeAttribute('required');
+    if (native.type === 'email') native.type = 'text';
+  });
   document.body.classList.add('mw-ready');
   return true;
 }
@@ -80,14 +113,14 @@ let confirmMessage = null;
 
 function buildDialog() {
   confirmDialog = document.createElement('md-dialog');
+  // md-dialog expects headline/content/actions slots; unslotted children all
+  // land in the content slot and lose the dialog's layout and semantics.
   confirmDialog.innerHTML = `
-    <div class="dialog-body">
-      <h2 id="confirm-title">Please confirm</h2>
-      <p id="confirm-message"></p>
-      <div class="dialog-actions">
-        <md-text-button id="confirm-cancel">Cancel</md-text-button>
-        <md-filled-button id="confirm-accept">Confirm</md-filled-button>
-      </div>
+    <div slot="headline" id="confirm-title">Please confirm</div>
+    <div slot="content"><p id="confirm-message"></p></div>
+    <div slot="actions">
+      <md-text-button id="confirm-cancel">Cancel</md-text-button>
+      <md-filled-button id="confirm-accept">Confirm</md-filled-button>
     </div>`;
   document.body.appendChild(confirmDialog);
   confirmHeading = confirmDialog.querySelector('#confirm-title');
@@ -100,7 +133,7 @@ function buildDialog() {
     const form = pendingForm;
     pendingForm = null;
     confirmDialog.close();
-    if (form) form.submit();
+    if (form) { const c = form.querySelector('[name=confirmed]'); if (c) c.value = '1'; form.submit(); }
   });
   confirmDialog.addEventListener('close', () => { pendingForm = null; });
 }
@@ -112,7 +145,7 @@ document.querySelectorAll('[data-confirm]').forEach((button) => {
     if (!form) return;
     const message = button.getAttribute('data-confirm') || 'Are you sure?';
     if (!materialReady || !window.customElements.get('md-dialog')) {
-      if (window.confirm(message)) form.submit();
+      if (window.confirm(message)) { const c = form.querySelector('[name=confirmed]'); if (c) c.value = '1'; form.submit(); }
       return;
     }
     if (!confirmDialog) buildDialog();

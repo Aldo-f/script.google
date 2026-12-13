@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="auth-layout">
+  <section class="auth-card" aria-labelledby="confirm-title">
+    <div class="brand-lockup">
+      <span class="brand-mark" aria-hidden="true">G</span>
+      <span class="brand-name">Gleaner</span>
+    </div>
+    <h1 id="confirm-title" class="auth-title">Please confirm</h1>
+    <p class="auth-subtitle">{{ message }}</p>
+    <form method="post" action="{{ action }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="confirmed" value="1">
+      <md-filled-button type="submit">{{ confirm_label }}</md-filled-button>
+      <button type="submit" class="fallback-button fallback-download">{{ confirm_label }}</button>
+    </form>
+    <p><a href="{{ cancel_url }}">Cancel</a></p>
+  </section>
+</main>
+{% endblock %}

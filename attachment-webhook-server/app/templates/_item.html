@@ -10,18 +10,30 @@
     <md-filled-button href="{{ item.url }}" class="download-button">Download</md-filled-button>
     <a class="fallback-button fallback-download" href="{{ item.url }}">Download</a>
 
-    <form method="post" action="/ui/downloads/{{ item.download_id | urlencode }}/revoke" class="inline-form">
+    {# Confirmation is layered: app.js intercepts [data-confirm] clicks (Material
+       dialog, or window.confirm if the CDN failed). The inline onsubmit covers
+       app.js itself failing to load while JS is enabled; app.js calls
+       form.submit() after confirming, which does not re-fire onsubmit, so there
+       is no double prompt. Both JS layers set confirmed=1; without JS the
+       server renders its own confirmation page instead of acting. #}
+    <form method="post" action="/ui/downloads/{{ item.download_id | urlencode }}/revoke" class="inline-form"
+          onsubmit="if (!confirm(this.querySelector('[data-confirm]').dataset.confirm)) return false; this.querySelector('[name=confirmed]').value = '1'; return true">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="confirmed" value="">
       <md-outlined-button type="submit" data-confirm="Revoke the download link for &quot;{{ item.subject }}&quot;? The archive itself stays."
                           class="danger-outline">Revoke link</md-outlined-button>
-      <button type="submit" class="outlined-fallback fallback-button">Revoke link</button>
+      <button type="submit" class="outlined-fallback fallback-button"
+              data-confirm="Revoke the download link for &quot;{{ item.subject }}&quot;? The archive itself stays.">Revoke link</button>
     </form>
 
-    <form method="post" action="/ui/downloads/{{ item.download_id | urlencode }}/delete" class="inline-form">
+    <form method="post" action="/ui/downloads/{{ item.download_id | urlencode }}/delete" class="inline-form"
+          onsubmit="if (!confirm(this.querySelector('[data-confirm]').dataset.confirm)) return false; this.querySelector('[name=confirmed]').value = '1'; return true">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="confirmed" value="">
       <md-outlined-button type="submit" data-confirm="Permanently delete &quot;{{ item.subject }}&quot;? This cannot be undone."
                           class="danger-outline">Delete</md-outlined-button>
-      <button type="submit" class="outlined-fallback fallback-button">Delete</button>
+      <button type="submit" class="outlined-fallback fallback-button"
+              data-confirm="Permanently delete &quot;{{ item.subject }}&quot;? This cannot be undone.">Delete</button>
     </form>
   </div>
 </article>

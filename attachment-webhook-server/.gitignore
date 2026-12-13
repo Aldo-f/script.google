@@ -3,4 +3,8 @@
 __pycache__/
 *.pyc
 .pytest_cache/
-/data/gmail-attachments
+# Runtime data must never be committed, wherever STORAGE_ROOT points.
+/data/
+users.json
+notification-outbox.json
+*.enc

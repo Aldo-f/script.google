@@ -16,7 +16,7 @@
     </div>
     {% endif %}
 
-    <form method="post" action="/admin/ui/login" class="stack-form" novalidate>
+    <form method="post" action="/admin/ui/login" class="stack-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div class="field">
         <label class="field-label" for="admin-token">Admin token</label>

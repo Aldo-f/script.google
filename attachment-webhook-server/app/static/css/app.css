@@ -22,6 +22,10 @@
 
 * { box-sizing: border-box; }
 
+/* Component display rules (e.g. .item-card's grid) would otherwise override
+   the UA's [hidden] handling and break search filtering. */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -53,6 +57,18 @@ code { font-family: "Roboto Mono", ui-monospace, monospace; }
   -webkit-font-feature-settings: "liga";
   -webkit-font-smoothing: antialiased;
   vertical-align: middle;
+  /* Fixed 1em box + hidden until app.js confirms the icon font loaded
+     (body.icons-ready), so ligature text never shows or stretches layout.
+     Icons are decorative; if the font fails they stay invisible. */
+  width: 1em;
+  flex: none;
+  overflow: hidden;
+  visibility: hidden;
+}
+body.icons-ready .material-symbols-outlined { visibility: visible; }
+/* Without JS there is no gatekeeper to reveal icons after the font loads. */
+@media (scripting: none) {
+  .material-symbols-outlined { visibility: visible; }
 }
 
 .sr-only {
@@ -72,7 +88,7 @@ code { font-family: "Roboto Mono", ui-monospace, monospace; }
 .brand-mark {
   display: inline-grid; place-items: center; width: 34px; height: 34px;
   border-radius: 10px; background: var(--md-sys-color-primary);
-  color: #fff; font-size: 20px; font-weight: 600; flex: none;
+  color: var(--md-sys-color-on-primary); font-size: 20px; font-weight: 600; flex: none;
 }
 .brand-name {
   font-family: "Google Sans", "Product Sans", var(--font);
@@ -182,8 +198,21 @@ code { font-family: "Roboto Mono", ui-monospace, monospace; }
 .native-input:focus { border-color: var(--md-sys-color-primary); box-shadow: 0 0 0 1px var(--md-sys-color-primary); }
 .field-row { display: flex; flex-direction: column; flex: 1; min-width: 220px; }
 .mw-input { display: none; width: 100%; }
+/* Until every Material component has loaded (body.mw-ready, set by app.js),
+   hide the md-* hosts entirely: unresolved elements would render their text
+   next to the native fallbacks, and partially-loaded ones would duplicate
+   them. The fallbacks are the only controls shown in that state, including
+   when the CDN fails or JS is disabled. */
+body:not(.mw-ready) md-filled-button,
+body:not(.mw-ready) md-outlined-button,
+body:not(.mw-ready) md-text-button,
+body:not(.mw-ready) md-outlined-text-field,
+body:not(.mw-ready) md-dialog { display: none; }
 body.mw-ready .mw-input { display: block; }
 body.mw-ready .native-input { display: none; }
+/* The Material field renders its own label; the static label is only for the
+   native fallback. */
+body.mw-ready .field-label { display: none; }
 body.mw-ready .fallback-button,
 body.mw-ready .fallback-download,
 body.mw-ready .outlined-fallback { display: none; }
@@ -206,7 +235,7 @@ body.mw-ready .reveal-button { right: 8px; }
 .fallback-button:hover { text-decoration: none; filter: brightness(.96); }
 .fallback-wide { width: 100%; }
 .outlined-fallback { background: transparent; color: var(--md-sys-color-primary); border-color: var(--md-sys-color-outline); }
-.fallback-download { background: var(--md-sys-color-primary); color: #fff; }
+.fallback-download { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
 .text-link { background: transparent; color: var(--md-sys-color-primary); }
 .view-toggle { display: none; }
 
@@ -218,7 +247,9 @@ body.mw-ready .reveal-button { right: 8px; }
 .notice-error { background: #fce8e6; color: #a50e0e; }
 .notice-success { background: #e6f4ea; color: #137333; }
 .notice-token { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); flex-direction: column; gap: 6px; }
-.token-value { user-select: all; word-break: break-all; font-size: 13px; background: rgba(255,255,255,.6); padding: 6px 8px; border-radius: 6px; }
+/* Explicit surface/on-surface pair: a translucent white background with the
+   inherited on-primary-container text is unreadable in dark mode. */
+.token-value { user-select: all; word-break: break-all; font-size: 13px; background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); border: 1px solid var(--md-sys-color-outline); padding: 6px 8px; border-radius: 6px; }
 
 /* ─── admin ───────────────────────────────────────────────────────────────── */
 .panel {
@@ -245,17 +276,17 @@ body.mw-ready .reveal-button { right: 8px; }
 
 /* ─── confirmation dialog ────────────────────────────────────────────────── */
 md-dialog { --md-dialog-container-shape: var(--md-sys-shape-corner-extra-large); }
-.dialog-body { padding: 24px; min-width: min(360px, 80vw); }
-.dialog-body h2 { font-size: 20px; font-weight: 500; margin-bottom: 8px; }
-.dialog-body p { color: var(--md-sys-color-on-surface-variant); margin-bottom: 20px; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+md-dialog [slot="headline"] { font-size: 20px; font-weight: 500; }
+md-dialog [slot="content"] p { color: var(--md-sys-color-on-surface-variant); margin: 0; }
+md-dialog [slot="actions"] { display: flex; justify-content: flex-end; gap: 8px; }
 
 :focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
 
 /* ─── responsive ─────────────────────────────────────────────────────────── */
 @media (max-width: 1000px) {
   .list-head { display: none; }
-  .item-card { grid-template-columns: 100px minmax(0, 1fr) 90px; }
+  /* Four columns for date/subject/count/size; actions span the row below. */
+  .item-card { grid-template-columns: 100px minmax(0, 1fr) 90px 70px; }
   .item-card .item-actions { grid-column: 1 / -1; }
 }
 @media (max-width: 680px) {

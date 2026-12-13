@@ -2,6 +2,9 @@
 import hashlib
 import hmac
 import secrets
+import threading
+import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -18,31 +21,176 @@ from .emailer import send_download_email
 from .storage import (
     WebhookPayload,
     delete_item,
+    enqueue_notification,
     list_items,
+    pending_notifications,
     purge_expired,
+    read_meta_by_hash,
     read_zip_by_hash,
+    record_notification_attempt,
+    remove_notification,
     save_email,
     validate_download_id,
 )
-from .users import user_store
+from .users import is_valid_email, normalize_user_id, user_store
 
 settings.validate()
 user_store.load()
 
-if settings.RETENTION_DAYS > 0:
-    try:
-        purge_expired(settings.RETENTION_DAYS)
-    except Exception as exc:  # pragma: no cover - startup best effort
-        print(f"[RETENTION] purge failed: {exc}")
 
-app = FastAPI(title="Gleaner Webhook", version="3.0.0")
+# ─── background maintenance: retention purge + notification outbox ─────────
+# Runs once at startup and then periodically for the life of the process
+# (previously the retention purge only ran at import, so a long-lived
+# process never purged again, and a failed notification email was lost).
+
+_MAX_NOTIFICATION_ATTEMPTS = 100
+_maintenance_stop = threading.Event()
+_last_purge_at = 0.0
+
+
+def _retry_pending_notifications() -> int:
+    """Re-send queued notification emails whose backoff has elapsed.
+
+    Entries store only (tenant, download_id); recipient/subject/sizes are
+    rebuilt from the item's encrypted metadata and a fresh signed URL is
+    generated, so no bearer credential is ever persisted. Returns how many
+    notifications were delivered.
+    """
+    sent = 0
+    now = datetime.now()
+    for entry in pending_notifications():
+        tenant, download_id = entry["tenant"], entry["download_id"]
+        try:
+            next_attempt = datetime.fromisoformat(entry.get("next_attempt_at", ""))
+        except ValueError:
+            next_attempt = now
+        if next_attempt > now:
+            continue
+        user_id = user_store.user_id_for_tenant(tenant)
+        if not user_id or user_store.is_download_revoked(tenant, download_id):
+            remove_notification(tenant, download_id)
+            continue
+        try:
+            meta = read_meta_by_hash(tenant, download_id)
+        except (FileNotFoundError, ValueError, UnicodeDecodeError):
+            # Archive deleted/purged or unreadable: nothing left to notify.
+            remove_notification(tenant, download_id)
+            continue
+        recipient = meta.get("notifyEmail") or user_id
+        try:
+            delivered = send_download_email(
+                recipient,
+                meta.get("subject", ""),
+                download_url(tenant, download_id),
+                meta.get("zipSize", 0),
+                meta.get("attachmentCount", 0),
+            )
+        except Exception as exc:  # emailer normally returns False instead
+            print(f"[EMAIL ERROR] {exc}")
+            delivered = False
+        if delivered:
+            remove_notification(tenant, download_id)
+            sent += 1
+        else:
+            attempts = int(entry.get("attempts", 0)) + 1
+            delay = min(3600, 60 * 2 ** min(attempts, 6))
+            recorded = record_notification_attempt(tenant, download_id, delay)
+            if recorded >= _MAX_NOTIFICATION_ATTEMPTS:
+                print(f"[EMAIL ERROR] giving up on notification for {download_id} "
+                      f"after {recorded} attempts")
+                remove_notification(tenant, download_id)
+    return sent
+
+
+def _run_maintenance() -> None:
+    global _last_purge_at
+    try:
+        _retry_pending_notifications()
+    except Exception as exc:  # pragma: no cover - background best effort
+        print(f"[OUTBOX] retry failed: {exc}")
+    # Purge at most hourly, however often the outbox is retried.
+    if settings.RETENTION_DAYS > 0 and time.monotonic() - _last_purge_at >= 3600:
+        _last_purge_at = time.monotonic()
+        try:
+            purge_expired(settings.RETENTION_DAYS)
+        except Exception as exc:  # pragma: no cover - background best effort
+            print(f"[RETENTION] purge failed: {exc}")
+
+
+def _maintenance_loop() -> None:
+    _run_maintenance()
+    interval = settings.MAINTENANCE_INTERVAL_SECONDS
+    if interval <= 0:
+        return
+    while not _maintenance_stop.wait(interval):
+        _run_maintenance()
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    _maintenance_stop.clear()
+    thread = threading.Thread(target=_maintenance_loop, name="gleaner-maintenance",
+                              daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        _maintenance_stop.set()
+        thread.join(timeout=5)
+
+
+app = FastAPI(title="Gleaner Webhook", version="3.0.0", lifespan=_lifespan)
 
 _BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(_BASE_DIR / "templates"))
 app.mount("/static", StaticFiles(directory=str(_BASE_DIR / "static")), name="static")
 
 
+# The UI currently loads Material Web Components from esm.sh and the Material
+# Symbols font from Google Fonts; the CSP allows exactly those origins plus
+# self, so it can be tightened to 'self' once the frontend self-hosts them.
+_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' https://esm.sh; "
+    # Inline onsubmit confirm() handlers on destructive fallback forms must
+    # keep working if app.js itself fails to load; script blocks stay blocked.
+    "script-src-attr 'unsafe-inline'; "
+    "style-src 'self' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com; "
+    "img-src 'self' data:; "
+    "connect-src 'self' https://esm.sh; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("Content-Security-Policy", _CONTENT_SECURITY_POLICY)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    # Signed download URLs are bearer credentials; never leak them via Referer.
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault(
+        "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+    )
+    if settings.PUBLIC_BASE_URL.startswith("https://"):
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
+
+
 # ─── helpers ────────────────────────────────────────────────────────────────
+
+def _digest_eq(a: str, b: str) -> bool:
+    """Constant-time string comparison that tolerates non-ASCII input
+    (hmac.compare_digest raises TypeError for non-ASCII str operands)."""
+    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+
 
 def sign_download(tenant: str, download_id: str, exp: int = 0) -> str:
     msg = f"{tenant}:{download_id}:{exp}".encode()
@@ -59,7 +207,7 @@ def verify_download(tenant: str, download_id: str, sig: str,
         return False
     if settings.DOWNLOAD_TTL_HOURS > 0 and exp_i < int(datetime.now().timestamp()):
         return False
-    return hmac.compare_digest(sign_download(tenant, download_id, exp_i), sig)
+    return _digest_eq(sign_download(tenant, download_id, exp_i), sig)
 
 
 def download_url(tenant: str, download_id: str) -> str:
@@ -96,7 +244,7 @@ def require_admin(authorization: str | None = Header(default=None)) -> None:
     token = bearer_token(authorization)
     if not token:
         raise HTTPException(401, "missing admin token")
-    if not settings.ADMIN_TOKEN or not hmac.compare_digest(token, settings.ADMIN_TOKEN):
+    if not settings.ADMIN_TOKEN or not _digest_eq(token, settings.ADMIN_TOKEN):
         raise HTTPException(403, "invalid admin token")
 
 
@@ -120,10 +268,16 @@ class AddUserIn(BaseModel):
 @app.post("/admin/users", dependencies=[Depends(require_admin)])
 def add_user(body: AddUserIn):
     try:
-        token = user_store.add_user(body.user_id)
+        # User ids are email addresses; reject anything else (including ids
+        # containing the "|" session delimiter) before it reaches the store.
+        user_id = normalize_user_id(body.user_id)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    try:
+        token = user_store.add_user(user_id)
     except ValueError as exc:
         raise HTTPException(409, str(exc))
-    return {"user_id": body.user_id, "token": token}
+    return {"user_id": user_id, "token": token}
 
 
 @app.get("/admin/users", dependencies=[Depends(require_admin)])
@@ -153,20 +307,50 @@ def admin_rotate_token(user_id: str):
 
 @app.post("/webhook/gmail-attachments")
 def receive_attachments(payload: WebhookPayload, user_id: str = Depends(require_user)):
-    saved = save_email(user_id, payload)
+    if payload.notifyEmail and not is_valid_email(payload.notifyEmail):
+        raise HTTPException(400, "notifyEmail must be a valid email address")
+    try:
+        saved = save_email(user_id, payload)
+    except ValueError as exc:
+        # e.g. an attachment whose base64Data is not strict base64.
+        raise HTTPException(400, str(exc))
     tenant = tenant_hash(user_id)
     url = download_url(tenant, saved.download_id)
 
     # The registered owner is the default recipient. The payload's "from"
     # address is never trusted; an explicit notifyEmail may override it.
-    recipient = payload.notifyEmail or user_id
-    send_download_email(recipient, payload.subject, url, saved.zip_size, saved.attachment_count)
+    # A duplicate (retried) webhook reuses the archive and does not email
+    # again; if its notification is still queued, the outbox retry below
+    # gives it another chance. A failed send is queued durably in the
+    # outbox and retried by the maintenance loop instead of being lost.
+    queued = False
+    if saved.duplicate:
+        _retry_pending_notifications()
+        queued = any(
+            e["tenant"] == tenant and e["download_id"] == saved.download_id
+            for e in pending_notifications()
+        )
+    else:
+        recipient = payload.notifyEmail or user_id
+        try:
+            delivered = send_download_email(
+                recipient, payload.subject, url, saved.zip_size, saved.attachment_count
+            )
+        except Exception as exc:  # emailer normally returns False instead
+            print(f"[EMAIL ERROR] {exc}")
+            delivered = False
+        if not delivered:
+            enqueue_notification(tenant, saved.download_id)
+            queued = True
 
     return {
         "downloadUrl": url,
         "zipSize": saved.zip_size,
         "attachmentCount": saved.attachment_count,
+        "attachmentBytes": saved.attachment_bytes,
         "downloadId": saved.download_id,
+        "duplicate": saved.duplicate,
+        "notificationQueued": queued,
     }
 
 
@@ -206,7 +390,7 @@ def api_downloads(user_id: str = Depends(require_user)):
     return [
         {"download_id": i.download_id, "subject": i.subject, "sender": i.sender,
          "date": i.date, "zip_size": i.zip_size, "attachment_count": i.attachment_count,
-         "created_at": i.created_at}
+         "attachment_bytes": i.attachment_bytes, "created_at": i.created_at}
         for i in list_items(user_id)
     ]
 
@@ -218,7 +402,8 @@ def api_download_item(download_id: str, user_id: str = Depends(require_user)):
             return {
                 "download_id": item.download_id, "subject": item.subject,
                 "sender": item.sender, "date": item.date, "zip_size": item.zip_size,
-                "attachment_count": item.attachment_count, "created_at": item.created_at,
+                "attachment_count": item.attachment_count,
+                "attachment_bytes": item.attachment_bytes, "created_at": item.created_at,
                 "download_url": download_url(tenant_hash(user_id), item.download_id),
             }
     raise HTTPException(404, "not found")
@@ -263,7 +448,7 @@ def _verify_value(value: str | None) -> list[str] | None:
     if not body:
         return None
     expected = hmac.new(settings.SIGNING_SECRET.encode(), body.encode(), hashlib.sha256).hexdigest()[:32]
-    if not hmac.compare_digest(mac, expected):
+    if not _digest_eq(mac, expected):
         return None
     return body.split("|")
 
@@ -310,7 +495,7 @@ def _admin_session(request: Request) -> dict | None:
 
 
 def _csrf_ok(session: dict, token: str | None) -> bool:
-    return bool(token and hmac.compare_digest(session["csrf"], token))
+    return bool(token and _digest_eq(session["csrf"], token))
 
 
 def _new_login_csrf() -> str:
@@ -326,7 +511,7 @@ def _require_owner(request: Request, authorization: str | None = Header(default=
     session = _session(request)
     if session:
         return session["user_id"]
-    return require_user(authorization)
+    return require_user(request, authorization)
 
 
 # ─── login / logout (HTML) ──────────────────────────────────────────────────
@@ -345,9 +530,15 @@ def login_form(request: Request):
 @app.post("/login", response_class=HTMLResponse)
 def login_submit(request: Request, token: str = Form(""), csrf_token: str = Form("")):
     cookie_csrf = request.cookies.get(LOGIN_CSRF_COOKIE)
-    # Browser forms always send the hidden CSRF field and must match the cookie.
-    # Simple token-only API clients remain supported for backwards compatibility.
-    if csrf_token and (not cookie_csrf or not hmac.compare_digest(cookie_csrf, csrf_token)):
+    # Browser POSTs must present the login CSRF cookie and matching hidden
+    # field; omitting the field is not a bypass. The only non-browser path
+    # is presenting the same token as an Authorization: Bearer header, which
+    # a cross-site form cannot do.
+    bearer = bearer_token(request.headers.get("authorization"))
+    token_only_api = bool(bearer and token and _digest_eq(bearer, token))
+    if not token_only_api and (
+        not cookie_csrf or not csrf_token or not _digest_eq(cookie_csrf, csrf_token)
+    ):
         csrf = _new_login_csrf()
         response = templates.TemplateResponse(
             request=request, name="login.html",
@@ -410,7 +601,9 @@ def dashboard(request: Request, notice: str | None = None):
             "sender": i.sender,
             "date": i.date[:10],
             "zip_size": i.zip_size,
+            "attachment_bytes": i.attachment_bytes,
             "size_mb": f"{i.zip_size / 1024 / 1024:.1f}",
+            "attachment_mb": f"{i.attachment_bytes / 1024 / 1024:.1f}",
             "attachment_count": i.attachment_count,
             "url": download_url(tenant, i.download_id),
         }
@@ -422,6 +615,7 @@ def dashboard(request: Request, notice: str | None = None):
             "page_title": "Gleaner — My archives",
             "items": items,
             "total_mb": f"{sum(i.zip_size for i in list_items(user_id)) / 1024 / 1024:.1f}",
+            "total_attachment_mb": f"{sum(i.attachment_bytes for i in list_items(user_id)) / 1024 / 1024:.1f}",
             "user_email": user_id,
             "csrf_token": session["csrf"],
             "notice": notice,
@@ -429,27 +623,60 @@ def dashboard(request: Request, notice: str | None = None):
     )
 
 
+
+def _confirm_page(request: Request, *, message: str, action: str,
+                  csrf_token: str, confirm_label: str, cancel_url: str):
+    """Server-side confirmation for destructive UI actions.
+
+    The JS layers set confirmed=1 after their dialog; a POST without it
+    (JavaScript disabled or app.js failed) gets this page instead of
+    acting immediately.
+    """
+    return templates.TemplateResponse(
+        request=request, name="confirm.html",
+        context={"page_title": "Gleaner — Please confirm", "message": message,
+                 "action": action, "csrf_token": csrf_token,
+                 "confirm_label": confirm_label, "cancel_url": cancel_url},
+    )
+
 @app.post("/ui/downloads/{download_id}/revoke")
-def ui_revoke_download(request: Request, download_id: str, csrf_token: str = Form("")):
+def ui_revoke_download(request: Request, download_id: str, csrf_token: str = Form(""), confirmed: str = Form("")):
     session = _session(request)
     if not session:
         return RedirectResponse("/login", status_code=303)
     if not _csrf_ok(session, csrf_token):
         return _html_error(request, 403, "Your session expired. Please log in again.", "csrf")
     user_id = session["user_id"]
-    if not any(i.download_id == download_id for i in list_items(user_id)):
+    item = next((i for i in list_items(user_id) if i.download_id == download_id), None)
+    if item is None:
         return _html_error(request, 404, "That archive was not found.", "not-found")
+    if confirmed != "1":
+        return _confirm_page(
+            request,
+            message=f'Revoke the download link for "{item.subject}"? The archive itself stays.',
+            action=f"/ui/downloads/{quote(download_id, safe='')}/revoke", csrf_token=csrf_token,
+            confirm_label="Revoke link", cancel_url="/")
     user_store.revoke_download(user_id, download_id)
     return RedirectResponse("/?notice=link-revoked", status_code=303)
 
 
 @app.post("/ui/downloads/{download_id}/delete")
-def ui_delete_download(request: Request, download_id: str, csrf_token: str = Form("")):
+def ui_delete_download(request: Request, download_id: str, csrf_token: str = Form(""), confirmed: str = Form("")):
     session = _session(request)
     if not session:
         return RedirectResponse("/login", status_code=303)
     if not _csrf_ok(session, csrf_token):
         return _html_error(request, 403, "Your session expired. Please log in again.", "csrf")
+    if confirmed != "1":
+        item = next((i for i in list_items(session["user_id"])
+                     if i.download_id == download_id), None)
+        if item is None:
+            return _html_error(request, 404, "That archive was not found.", "not-found")
+        return _confirm_page(
+            request,
+            message=f'Permanently delete "{item.subject}"? This cannot be undone.',
+            action=f"/ui/downloads/{quote(download_id, safe='')}/delete", csrf_token=csrf_token,
+            confirm_label="Delete", cancel_url="/")
     try:
         delete_item(session["user_id"], download_id)
     except FileNotFoundError:
@@ -495,9 +722,9 @@ def admin_page(request: Request):
 @app.post("/admin/ui/login", response_class=HTMLResponse)
 def admin_ui_login(request: Request, token: str = Form(""), csrf_token: str = Form("")):
     cookie_csrf = request.cookies.get(LOGIN_CSRF_COOKIE)
-    if not cookie_csrf or not hmac.compare_digest(cookie_csrf, csrf_token):
+    if not cookie_csrf or not _digest_eq(cookie_csrf, csrf_token):
         return _admin_login_page(request, "Your session expired. Please try again.")
-    if not settings.ADMIN_TOKEN or not hmac.compare_digest(token, settings.ADMIN_TOKEN):
+    if not settings.ADMIN_TOKEN or not _digest_eq(token, settings.ADMIN_TOKEN):
         return _admin_login_page(request, "That admin token is not valid.")
 
     exp = int((datetime.now() + timedelta(hours=SESSION_TTL_HOURS)).timestamp())
@@ -541,10 +768,15 @@ def admin_ui_add_user(request: Request, user_id: str = Form(""), csrf_token: str
 
 
 @app.post("/admin/ui/users/{user_id}/revoke")
-def admin_ui_revoke_user(request: Request, user_id: str, csrf_token: str = Form("")):
+def admin_ui_revoke_user(request: Request, user_id: str, csrf_token: str = Form(""), confirmed: str = Form("")):
     session, error = _admin_guard(request, csrf_token)
     if error:
         return error
+    if confirmed != "1":
+        return _confirm_page(
+            request, message=f"Revoke all access for {user_id}? This cannot be undone.",
+            action=f"/admin/ui/users/{quote(user_id, safe='')}/revoke", csrf_token=csrf_token,
+            confirm_label="Revoke user", cancel_url="/admin")
     try:
         user_store.revoke_user(user_id)
     except ValueError as exc:
@@ -553,10 +785,16 @@ def admin_ui_revoke_user(request: Request, user_id: str, csrf_token: str = Form(
 
 
 @app.post("/admin/ui/users/{user_id}/rotate-token")
-def admin_ui_rotate_token(request: Request, user_id: str, csrf_token: str = Form("")):
+def admin_ui_rotate_token(request: Request, user_id: str, csrf_token: str = Form(""), confirmed: str = Form("")):
     session, error = _admin_guard(request, csrf_token)
     if error:
         return error
+    if confirmed != "1":
+        return _confirm_page(
+            request,
+            message=f"Rotate the token for {user_id}? The current token will stop working immediately.",
+            action=f"/admin/ui/users/{quote(user_id, safe='')}/rotate-token", csrf_token=csrf_token,
+            confirm_label="Rotate token", cancel_url="/admin")
     try:
         token = user_store.rotate_token(user_id)
     except ValueError as exc:

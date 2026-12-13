@@ -36,8 +36,20 @@ const CONFIG = {
     return `has:attachment larger:${this.MIN_ATTACHMENT_SIZE_MB}M older_than:${this.OLDER_THAN}`;
   },
 
-  /** Label applied to the rewritten message so it won't be processed again. */
+  /**
+   * Legacy/unused: completion is tracked per messageId in Script Properties
+   * (see getArchiveState_/recordArchiveState_), not with a Gmail label, so
+   * adjusting MIN_ATTACHMENT_SIZE_MB never skips unprocessed mail.
+   */
   PROCESSED_LABEL: 'bijlagen-verwerkt',
+
+  /**
+   * Maximum per-message archive/completion markers kept in Script Properties.
+   * Oldest markers are pruned beyond this; a pruned message whose original
+   * was left in Gmail could be processed again, so keep this comfortably
+   * above the number of originals intentionally left untouched.
+   */
+  ARCHIVE_STATE_MAX_ENTRIES: 200,
 
   /** Maximum number of emails to process per run (prevents Apps Script 6-minute timeout). */
   BATCH_SIZE: 10,
@@ -170,70 +182,80 @@ function stripAttachmentsFromRaw_(rawMessage, attachmentNames, downloadUrl) {
   const decoded = decodeRawMessage_(rawMessage);
   const messageString = Utilities.newBlob(decoded).getDataAsString();
 
-  // Parse the message: extract headers and body
+  // Parse the message: extract headers and body. Never fall back to the
+  // unchanged original: the caller inserts the result and then deletes the
+  // original, so an unverifiable rewrite must fail safely instead.
   const headerEnd = messageString.indexOf('\r\n\r\n');
+  if (headerEnd === -1) {
+    throw new Error('Cannot rewrite message: no header/body separator found; original left untouched.');
+  }
   const headers = messageString.substring(0, headerEnd);
   const body = messageString.substring(headerEnd + 4);
 
-  // Check if the message is multipart (most likely if it has attachments)
-  if (!body.startsWith('------=_')) {
-    // Non-multipart message — no attachments to strip, return as-is
-    Logger.log('[REBUILD] Message is not multipart, returning original');
-    return rawMessage;
-  }
-
-  // Split into MIME parts
   const boundaryMatch = headers.match(/boundary="?([^";\s]+)"?/i);
   if (!boundaryMatch) {
-    Logger.log('[REBUILD] No boundary found, returning original');
-    return rawMessage;
+    throw new Error('Cannot rewrite message: no MIME boundary found, so attachment removal cannot be verified; original left untouched.');
   }
   const boundary = boundaryMatch[1];
   const parts = body.split('--' + boundary);
+  if (parts.length < 2) {
+    throw new Error('Cannot rewrite message: MIME boundary not found in body, so attachment removal cannot be verified; original left untouched.');
+  }
 
   const keptParts = [];
+  let strippedCount = 0;
   const attachmentNote = buildAttachmentNote_(attachmentNames, downloadUrl);
 
   for (const part of parts) {
     if (part.trim() === '' || part.trim() === '--') continue;
 
-    // Check if this part is an attachment (has Content-Disposition: attachment)
-    const dispositionMatch = part.match(/Content-Disposition:\s*attachment/i);
-    if (dispositionMatch) {
-      // This is an attachment — skip it (it's already archived)
-      const nameMatch = part.match(/filename="?([^"]+)"?/i);
-      const filename = nameMatch ? nameMatch[1] : 'unknown';
-      Logger.log('[REBUILD] Stripping attachment: "' + filename + '"');
+    // Only the part's own header block decides its disposition; searching the
+    // whole part would match attachment headers nested inside a kept
+    // multipart part (those are caught by the verification below instead).
+    const partHeaderEnd = part.indexOf('\r\n\r\n');
+    const partHeaders = partHeaderEnd === -1 ? part : part.substring(0, partHeaderEnd);
+    const isInline = /Content-Disposition:\s*inline/i.test(partHeaders);
+    const isAttachmentDisposition = /Content-Disposition:\s*attachment/i.test(partHeaders);
+    // Some senders omit Content-Disposition on file parts; a named,
+    // non-text, non-multipart part that is not explicitly inline is a file.
+    const hasFileName = /(?:filename|name)\*?\s*=/i.test(partHeaders);
+    const contentTypeMatch = partHeaders.match(/Content-Type:\s*([^\s;]+)/i);
+    const contentType = contentTypeMatch ? contentTypeMatch[1].toLowerCase() : '';
+    const isBodyOrContainer = contentType.indexOf('text/') === 0 ||
+      contentType.indexOf('multipart/') === 0 || contentType === 'message/rfc822';
+    const isUnlabelledFile = hasFileName && !isBodyOrContainer && !isInline;
+
+    if (isAttachmentDisposition || isUnlabelledFile) {
+      // Already archived by the caller (the upload list includes inline
+      // images, so even disposition=attachment inline images are stored).
+      const nameMatch = partHeaders.match(/filename\*?="?([^";\r\n]+)"?/i);
+      Logger.log('[REBUILD] Stripping attachment: "' + (nameMatch ? nameMatch[1] : 'unknown') + '"');
+      strippedCount++;
       continue;
     }
 
-    // Check for inline attachments (Content-Disposition: inline with filename)
-    const contentTypeMatch = part.match(/Content-Type:\s*([^\r\n]+)/i);
-    const contentDispMatch = part.match(/Content-Disposition:\s*(inline)/i);
-    // If it's an inline part with a filename, it might be a CID-attached image.
-    // For now, keep these to preserve HTML formatting with embedded images.
-    // But if it has a filename AND is multipart-related, it could be an attachment.
-    // We keep inline parts to preserve the email's appearance.
-    if (contentDispMatch && part.match(/filename=/i)) {
-      // Inline with filename — could be an embedded image. Keep it for now.
-      keptParts.push(part);
-      continue;
-    }
-
-    // Not an attachment — keep this part
+    // Inline parts (e.g. CID images) are kept to preserve HTML formatting.
+    // They were still uploaded, so keeping them loses nothing.
     keptParts.push(part);
   }
 
   // Rebuild the message body with remaining parts + attachment note
-  // Reconstruct the MIME structure
   let newBody = '';
   for (const part of keptParts) {
     newBody += '--' + boundary + '\r\n' + part.trim() + '\r\n';
   }
   newBody += '--' + boundary + '--\r\n';
 
-  // Append the attachment note to the text/plain part
-  newBody = appendNoteToTextPart_(newBody, attachmentNote);
+  // Verify before insertion: no attachment-disposition part may remain
+  // anywhere in the rebuilt body (including nested multipart parts this
+  // top-level split cannot strip). Fail safely rather than insert a copy
+  // that still carries attachments and then delete the original.
+  if (/Content-Disposition:\s*attachment/i.test(newBody)) {
+    throw new Error('Cannot rewrite message: an attachment part remains after stripping (possibly nested); original left untouched.');
+  }
+  Logger.log('[REBUILD] Stripped %s attachment part(s), kept %s part(s)', strippedCount, keptParts.length);
+
+  newBody = appendNoteToTextPart_(newBody, attachmentNote, boundary);
 
   // Rebuild full message
   const newMessage = headers + '\r\n\r\n' + newBody;
@@ -264,14 +286,18 @@ function buildAttachmentNote_(attachmentNames, downloadUrl = '') {
  *
  * @param {string} body - The MIME body string
  * @param {string} note - The note text to append
+ * @param {string} [knownBoundary] - Boundary used by the caller, if known
  * @returns {string} Modified body
  */
-function appendNoteToTextPart_(body, note) {
+function appendNoteToTextPart_(body, note, knownBoundary) {
   // For simplicity, we append the note as a separate text/plain part
   // This is safe and ensures the note is always visible
-  const boundaryMatch = body.match(/--([a-f0-9]+)/);
-  if (!boundaryMatch) return body;
-  const boundary = boundaryMatch[1];
+  let boundary = knownBoundary;
+  if (!boundary) {
+    const boundaryMatch = body.match(/^--([^\r\n]+?)(?:--)?\r?$/m);
+    if (!boundaryMatch) return body;
+    boundary = boundaryMatch[1];
+  }
 
   const notePart = [
     '--' + boundary,
@@ -285,7 +311,10 @@ function appendNoteToTextPart_(body, note) {
     '--' + boundary + '--',
   ].join('\r\n');
 
-  return body.replace(new RegExp('--' + boundary + '--'), notePart);
+  const closing = '--' + boundary + '--';
+  const closingIndex = body.lastIndexOf(closing);
+  if (closingIndex === -1) return body;
+  return body.substring(0, closingIndex) + notePart + body.substring(closingIndex + closing.length);
 }
 
 /**
@@ -304,15 +333,22 @@ function insertRewrittenMessage_(rawMessage, threadId, processedLabel) {
   // Convert raw message to base64url
   const base64url = ensureBase64UrlEncoded_(rawMessage);
   
-  // Build resource — raw must be INSIDE resource
+  // Build resource — raw must be INSIDE resource. threadId attaches the
+  // rewritten copy to the original thread (Gmail still applies its own
+  // subject/header threading rules on top of this).
   const resource = { raw: base64url };
+  if (threadId) {
+    resource.threadId = threadId;
+  }
   if (labelId) {
     resource.labelIds = [labelId];
   }
-  
+
   // Gmail advanced service insert() is broken for raw messages in Apps Script.
   // Use UrlFetchApp to call the REST API directly with JSON payload.
-  const url = 'https://gmail.googleapis.com/gmail/v1/users/me/messages';
+  // internalDateSource=dateHeader makes Gmail use the message's Date header
+  // as its internal date, preserving the original timestamp.
+  const url = 'https://gmail.googleapis.com/gmail/v1/users/me/messages?internalDateSource=dateHeader';
   const options = {
     method: 'post',
     contentType: 'application/json',
@@ -377,6 +413,85 @@ function ensureBase64UrlEncoded_(rawMessage) {
   return cleaned;
 }
 
+// ─── ARCHIVE / COMPLETION STATE (idempotency) ────────────────────────────────
+//
+// One Script Property per Gmail messageId records (a) a successful webhook
+// upload and (b) completion (rewritten copy inserted). This makes retries
+// safe in both directions:
+//   - upload succeeded but rewrite/insert failed → the retry reuses the
+//     recorded download URL instead of uploading a second, orphaned archive
+//     (the webhook also dedupes by the stable messageId in the payload);
+//   - insert succeeded but deleting/trashing the original was disabled or
+//     failed → the completed marker stops hourly runs from re-uploading and
+//     inserting duplicate rewritten copies of the still-matching original.
+// An index property tracks insertion order so old markers can be pruned
+// (Script Properties storage is finite).
+
+const ARCHIVE_STATE_PREFIX_ = 'CLEANER_ARCHIVE_';
+const ARCHIVE_STATE_INDEX_ = 'CLEANER_ARCHIVE_INDEX';
+
+/**
+ * @param {string} messageId
+ * @returns {?object} Recorded state {downloadUrl, downloadId, attachmentCount,
+ *   zipSize, uploadedAt, completedAt, insertedMessageId} or null
+ */
+function getArchiveState_(messageId) {
+  const raw = PropertiesService.getScriptProperties()
+    .getProperty(ARCHIVE_STATE_PREFIX_ + messageId);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    Logger.log('[STATE] Ignoring corrupt archive state for %s: %s', messageId, e.message);
+    return null;
+  }
+}
+
+/**
+ * Merges `patch` into the recorded state for a message and prunes the
+ * oldest markers beyond CONFIG.ARCHIVE_STATE_MAX_ENTRIES.
+ * @param {string} messageId
+ * @param {object} patch
+ * @returns {object} The merged state
+ */
+function recordArchiveState_(messageId, patch) {
+  const props = PropertiesService.getScriptProperties();
+  const state = getArchiveState_(messageId) || {};
+  Object.keys(patch).forEach(function (key) { state[key] = patch[key]; });
+  props.setProperty(ARCHIVE_STATE_PREFIX_ + messageId, JSON.stringify(state));
+
+  let index = [];
+  try {
+    index = JSON.parse(props.getProperty(ARCHIVE_STATE_INDEX_) || '[]');
+    if (!Array.isArray(index)) index = [];
+  } catch (e) {
+    index = [];
+  }
+  if (index.indexOf(messageId) === -1) index.push(messageId);
+  const maxEntries = CONFIG.ARCHIVE_STATE_MAX_ENTRIES || 200;
+  while (index.length > maxEntries) {
+    const prunedId = index.shift();
+    if (prunedId !== messageId) {
+      props.deleteProperty(ARCHIVE_STATE_PREFIX_ + prunedId);
+      Logger.log('[STATE] Pruned archive marker for %s (cap %s)', prunedId, maxEntries);
+    }
+  }
+  props.setProperty(ARCHIVE_STATE_INDEX_, JSON.stringify(index));
+  return state;
+}
+
+/**
+ * True when a webhook response says this message was already archived
+ * (backend dedupe by messageId). Defensive: accepts several flag spellings
+ * and never requires them — the normal response shape is unchanged.
+ * @param {object} result
+ * @returns {boolean}
+ */
+function isAlreadyArchived_(result) {
+  return !!(result && (result.alreadyArchived || result.already_archived ||
+    result.duplicate || result.deduplicated));
+}
+
 // ─── MAIN PROCESSING LOGIC ────────────────────────────────────────────────────
 
 /**
@@ -399,7 +514,8 @@ function processAttachments(threads) {
   const startTime = new Date();
   const timeoutMs = CONFIG.MAX_RUNTIME_SECONDS * 1000;
 
-  // No processed label — so adjusting the 10MB limit won't skip messages
+  // No processed label — completion is tracked in Script Properties
+  // (getArchiveState_), so adjusting the size limit won't skip messages.
   const processedLabel = null;
 
   // Load continuation state if available
@@ -453,12 +569,25 @@ function processAttachments(threads) {
           return { processed, totalAttachments, totalBytes, errors, hasMore: true };
         }
 
-        // Only process messages that actually have attachments
-        const attachments = message.getAttachments();
+        // Only process messages that actually have attachments. This one
+        // list (inline images included) is used for the upload, the strip
+        // note and the byte totals, so everything that gets stripped was
+        // archived first — including an inline image whose disposition is
+        // "attachment", which the stripper removes.
+        const attachments = message.getAttachments({ includeInlineImages: true });
         if (attachments.length === 0) continue;
 
         const messageId = message.getId();
         Logger.log('[PROCESS] Message ID: ' + messageId + ' — Subject: ' + message.getSubject() + ' — Attachments: ' + attachments.length);
+
+        // Completed in an earlier run (rewritten copy inserted) but the
+        // original is still here because deletion was disabled or failed:
+        // never re-upload or insert a duplicate. Dry-run only reports.
+        const priorState = CONFIG.DRY_RUN ? null : getArchiveState_(messageId);
+        if (priorState && priorState.completedAt) {
+          Logger.log('[SKIP] Message %s already processed on %s; not reprocessing', messageId, priorState.completedAt);
+          continue;
+        }
 
         if (CONFIG.DRY_RUN) {
           // ─── DRY RUN: log only, never fetch/strip/upload/insert/delete ────────────────
@@ -474,8 +603,34 @@ function processAttachments(threads) {
           // 1. Fetch raw RFC 2822 message once.
           const rawMessage = getRawMessage_(messageId);
 
-          // 2. GLEANER WEBHOOK (multi-user) — the only backup path.
-          const webhookResult = uploadMessageAttachments_(message);
+          // 2. GLEANER WEBHOOK (multi-user) — the only backup path. The
+          // payload carries the stable Gmail messageId so the backend can
+          // dedupe; locally, a recorded upload from a failed earlier
+          // attempt is reused instead of uploading a second archive.
+          let webhookResult;
+          if (priorState && priorState.uploadedAt && priorState.downloadUrl) {
+            webhookResult = priorState;
+            Logger.log('[WEBHOOK] reusing archive recorded on %s for message %s (download %s)',
+              priorState.uploadedAt, messageId, priorState.downloadId);
+          } else {
+            webhookResult = uploadMessageAttachments_(message, attachments);
+            if (!webhookResult || (!webhookResult.downloadUrl && !isAlreadyArchived_(webhookResult))) {
+              throw new Error('Gleaner webhook returned no download URL for message ' + messageId + '; original left untouched.');
+            }
+            if (isAlreadyArchived_(webhookResult)) {
+              Logger.log('[WEBHOOK] backend reports message %s already archived (download %s)',
+                messageId, webhookResult.downloadId);
+            }
+            // Record BEFORE strip/insert: if either fails, the retry reuses
+            // this archive instead of creating an orphaned duplicate.
+            recordArchiveState_(messageId, {
+              downloadUrl: webhookResult.downloadUrl || '',
+              downloadId: webhookResult.downloadId || '',
+              attachmentCount: webhookResult.attachmentCount,
+              zipSize: webhookResult.zipSize,
+              uploadedAt: new Date().toISOString(),
+            });
+          }
           const downloadUrl = webhookResult.downloadUrl || '';
           totalAttachments += attachments.length;
           // Count the real, raw attachment bytes freed — not the zipped size.
@@ -483,20 +638,36 @@ function processAttachments(threads) {
           Logger.log('[WEBHOOK] stored: %s (%s att, %s bytes)',
             webhookResult.downloadId, webhookResult.attachmentCount, webhookResult.zipSize);
 
-          // 3. Strip attachments from already-fetched raw message
+          // 3. Strip attachments from already-fetched raw message. The
+          // stripper throws (failing safely, original untouched) when it
+          // cannot verify every attachment part was removed.
           const attachmentNames = attachments.map(a => a.getName());
           const cleanRaw = stripAttachmentsFromRaw_(rawMessage, attachmentNames, downloadUrl);
+          if (!cleanRaw || cleanRaw === rawMessage) {
+            throw new Error('Rewrite produced the unchanged original for message ' + messageId + '; not inserting or deleting.');
+          }
 
-          // 4. Insert the rewritten message back into the same thread
-          insertRewrittenMessage_(cleanRaw, threadId, processedLabel);
+          // 4. Insert the rewritten message back into the same thread,
+          // preserving the original internal date via the Date header.
+          const inserted = insertRewrittenMessage_(cleanRaw, threadId, processedLabel);
 
-          // 5. Only after a successful upload + insert, remove the heavy original.
+          // 5. Mark completed BEFORE removing the original: if deletion is
+          // disabled or fails, later runs skip this message instead of
+          // inserting duplicates. The original then stays heavy until it is
+          // removed manually or deletion is re-enabled and the marker is
+          // cleared — duplicates are the worse failure.
+          recordArchiveState_(messageId, {
+            completedAt: new Date().toISOString(),
+            insertedMessageId: (inserted && inserted.id) || '',
+          });
+
+          // 6. Only after a successful upload + insert, remove the heavy original.
           if (CONFIG.PERMANENTLY_DELETE_ORIGINAL) {
             try {
               Gmail.Users.Messages.remove('me', messageId);
               Logger.log('[DELETE] Original message permanently deleted: ' + messageId);
             } catch (e) {
-              Logger.log('[DELETE ERROR] Could not permanently delete %s: %s', messageId, e.message);
+              Logger.log('[DELETE ERROR] Could not permanently delete %s: %s (completed marker prevents reprocessing)', messageId, e.message);
               if (CONFIG.TRASH_MESSAGES) {
                 try {
                   message.moveToTrash();
@@ -510,12 +681,9 @@ function processAttachments(threads) {
             message.moveToTrash();
             Logger.log('[TRASH] Original message moved to trash: ' + messageId);
           } else {
-            Logger.log('[SKIP] Original message left untouched: ' + messageId);
+            Logger.log('[SKIP] Original message left untouched (completed marker prevents reprocessing): ' + messageId);
           }
         }
-
-        // 6. No label added (so 10MB limit stays adjustable)
-        // (label intentionally removed — see user's instruction)
 
         processed++;
         state.processedCount = processed;
@@ -656,7 +824,7 @@ function previewAttachments() {
   threads.forEach(thread => {
     const messages = thread.getMessages();
     messages.forEach(message => {
-      const attachments = message.getAttachments();
+      const attachments = message.getAttachments({ includeInlineImages: true });
       if (attachments.length > 0) {
         attachments.forEach(a => {
           const size = a.getSize();
@@ -725,11 +893,18 @@ function sendToWebhook_(payload) {
 
 /**
  * Builds the webhook payload for one Gmail message and posts it.
+ * The payload's messageId is the stable Gmail message ID: it is the
+ * idempotency key the backend dedupes on, so a retry after a failed
+ * rewrite must send the same value (it does — it is not generated here).
  * @param {GoogleAppsScript.Gmail.GmailMessage} message
+ * @param {GoogleAppsScript.Gmail.GmailAttachment[]} [attachmentList] - The
+ *   exact list the caller will strip/note; defaults to all attachments
+ *   including inline images, so nothing stripped was left unarchived.
  * @returns {object} webhook response
  */
-function uploadMessageAttachments_(message) {
-  const attachments = message.getAttachments({ includeInlineImages: false }).map(function (att) {
+function uploadMessageAttachments_(message, attachmentList) {
+  const source = attachmentList || message.getAttachments({ includeInlineImages: true });
+  const attachments = source.map(function (att) {
     return {
       filename: att.getName(),
       mimeType: att.getContentType(),
@@ -762,7 +937,7 @@ function testWebhookPayload() {
     return;
   }
   const msg = threads[0].getMessages()[0];
-  const atts = msg.getAttachments({ includeInlineImages: false });
+  const atts = msg.getAttachments({ includeInlineImages: true });
   Logger.log('[TEST] message=%s subject=%s attachments=%s totalBytes=%s',
     msg.getId(), msg.getSubject(), atts.length,
     atts.reduce(function (s, a) { return s + a.getSize(); }, 0));

@@ -16,7 +16,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setenv("PUBLIC_BASE_URL", "http://localhost:8000")
     monkeypatch.setenv("DOWNLOAD_TTL_HOURS", "168")
     monkeypatch.setenv("SECURE_COOKIES", "false")  # TestClient uses http://testserver
-    monkeypatch.setenv("SMTP_HOST", "localhost")
+    monkeypatch.setenv("SMTP_HOST", "")  # explicit mock mode
 
     for mod in ("app.config", "app.crypto", "app.users", "app.storage", "app.emailer", "app.main"):
         importlib.reload(importlib.import_module(mod))
@@ -164,7 +164,8 @@ def test_owner_can_revoke_via_session(client):
     token = _token(client, "alice@example.com")
     dl_id = client.post("/webhook/gmail-attachments", json=_payload(),
                         headers={"Authorization": f"Bearer {token}"}).json()["downloadId"]
-    login = client.post("/login", data={"token": token})
+    login = client.post("/login", data={"token": token},
+                        headers={"Authorization": f"Bearer {token}"})
     assert login.status_code == 200
     rev = client.post(f"/api/downloads/{quote(dl_id, safe='')}/revoke")
     assert rev.status_code == 200, rev.text
@@ -174,7 +175,7 @@ def test_owner_notification_recipient(client, monkeypatch):
     import app.main as main_mod
 
     sent = []
-    monkeypatch.setattr(main_mod, "send_download_email", lambda *args, **kwargs: sent.append(args))
+    monkeypatch.setattr(main_mod, "send_download_email", lambda *args, **kwargs: sent.append(args) or True)
     token = _token(client, "registered-owner@example.com")
     payload = _payload()
     payload["from"] = "Spoof <attacker@evil.example>"
@@ -192,7 +193,7 @@ def test_notify_email_override_and_owner_fallback(client, monkeypatch):
     import app.main as main_mod
 
     sent = []
-    monkeypatch.setattr(main_mod, "send_download_email", lambda *args, **kwargs: sent.append(args))
+    monkeypatch.setattr(main_mod, "send_download_email", lambda *args, **kwargs: sent.append(args) or True)
     token = _token(client, "owner@example.com")
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -236,7 +237,8 @@ def test_admin_revoke_user_blocks_all_access(client):
                        headers={"Authorization": f"Bearer {token}"}).status_code == 401
     assert client.get("/api/downloads",
                       headers={"Authorization": f"Bearer {token}"}).status_code == 401
-    assert client.post("/login", data={"token": token}).status_code == 403
+    assert client.post("/login", data={"token": token},
+                       headers={"Authorization": f"Bearer {token}"}).status_code == 403
     assert any(u["revoked"] for u in client.get("/admin/users", headers=admin).json())
 
 
@@ -261,3 +263,184 @@ def test_admin_revoke_unknown_user_is_404(client):
                        headers=admin).status_code == 404
     assert client.post("/admin/users/nobody@example.com/rotate-token",
                        headers=admin).status_code == 404
+
+
+def test_admin_rejects_non_email_user_ids(client):
+    admin = {"Authorization": "Bearer admin-secret"}
+    for bad in ("not-an-email", "a|b@example.com", "alice@nodot", ""):
+        r = client.post("/admin/users", json={"user_id": bad}, headers=admin)
+        assert r.status_code == 422, (bad, r.text)
+    r = client.post("/admin/users", json={"user_id": " Alice@Example.COM "},
+                    headers=admin)
+    assert r.status_code == 200, r.text
+    assert r.json()["user_id"] == "alice@example.com"
+
+
+def test_admin_non_ascii_bearer_is_403_not_500(client):
+    r = client.post("/admin/users", json={"user_id": "alice@example.com"},
+                    headers={"Authorization": b"Bearer caf\xc3\xa9-token"})
+    assert r.status_code == 403
+
+
+def test_webhook_retry_is_idempotent_and_emails_once(client, monkeypatch):
+    import app.main as main_mod
+
+    sent = []
+    monkeypatch.setattr(main_mod, "send_download_email",
+                        lambda *args, **kwargs: sent.append(args) or True)
+    token = _token(client, "alice@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    first = client.post("/webhook/gmail-attachments", json=_payload(), headers=headers)
+    second = client.post("/webhook/gmail-attachments", json=_payload(), headers=headers)
+    assert first.status_code == second.status_code == 200
+    assert second.json()["downloadId"] == first.json()["downloadId"]
+    assert second.json()["duplicate"] is True
+    assert first.json()["attachmentBytes"] == len(b"hello")
+    assert len(sent) == 1
+    downloads = client.get("/api/downloads", headers=headers).json()
+    assert len(downloads) == 1
+    assert downloads[0]["attachment_bytes"] == len(b"hello")
+
+
+def test_failed_notification_is_queued_and_retried(client, monkeypatch, tmp_path):
+    import app.main as main_mod
+    from app.storage import pending_notifications
+
+    monkeypatch.setattr(main_mod, "send_download_email", lambda *a, **k: False)
+    token = _token(client, "alice@example.com")
+    r = client.post("/webhook/gmail-attachments", json=_payload(),
+                    headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200, r.text
+    assert r.json()["notificationQueued"] is True
+    pending = pending_notifications()
+    assert len(pending) == 1
+    assert pending[0]["download_id"] == r.json()["downloadId"]
+    # The signed URL (a bearer credential) is not persisted in the outbox.
+    outbox_text = (tmp_path / "notification-outbox.json").read_text()
+    assert "sig=" not in outbox_text and "/download/" not in outbox_text
+
+    sent = []
+    monkeypatch.setattr(main_mod, "send_download_email",
+                        lambda *args, **kwargs: sent.append(args) or True)
+    assert main_mod._retry_pending_notifications() == 1
+    assert sent[0][0] == "alice@example.com"
+    assert pending_notifications() == []
+
+
+def test_webhook_rejects_invalid_base64(client):
+    token = _token(client, "alice@example.com")
+    payload = _payload()
+    payload["attachments"][0]["base64Data"] = "aGVsbG8*invalid*"
+    r = client.post("/webhook/gmail-attachments", json=payload,
+                    headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 400
+    assert client.get("/api/downloads",
+                      headers={"Authorization": f"Bearer {token}"}).json() == []
+
+
+def test_login_csrf_cannot_be_bypassed_by_omitting_field(client):
+    import re
+
+    token = _token(client, "alice@example.com")
+    # No CSRF cookie/field and no Authorization header: rejected even with a
+    # valid token (this is the login-CSRF shape).
+    assert client.post("/login", data={"token": token},
+                       follow_redirects=False).status_code == 403
+    # Browser flow: GET sets the cookie, the hidden field must match it.
+    page = client.get("/login")
+    csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+    assert client.post("/login", data={"token": token},
+                       follow_redirects=False).status_code == 403
+    # That 403 rotated the login CSRF cookie; fetch a fresh pair.
+    page = client.get("/login")
+    csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+    r = client.post("/login", data={"token": token, "csrf_token": csrf},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    # Non-browser token-only path via the Authorization header still works.
+    r = client.post("/login", data={"token": token},
+                    headers={"Authorization": f"Bearer {token}"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+
+
+def test_security_headers_present(client):
+    r = client.get("/login")
+    csp = r.headers["content-security-policy"]
+    assert "default-src 'self'" in csp
+    assert "https://esm.sh" in csp
+    assert "frame-ancestors 'none'" in csp
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["x-frame-options"] == "DENY"
+
+
+def test_emailer_mock_mode_never_logs_signed_url(client, monkeypatch, capsys):
+    import app.emailer as emailer
+
+    monkeypatch.setattr(emailer.settings, "SMTP_HOST", "")
+    url = "http://localhost:8000/download/abc/item?exp=1&sig=secret"
+    assert emailer.send_download_email("alice@example.com", "Hi", url, 10, 1) is True
+    out = capsys.readouterr().out
+    assert "alice@example.com" in out
+    assert url not in out and "sig=secret" not in out
+
+
+def test_emailer_unset_host_and_plaintext_credentials_fail(client, monkeypatch):
+    import app.emailer as emailer
+
+    monkeypatch.setattr(emailer.settings, "SMTP_HOST", None)
+    assert emailer.send_download_email("a@example.com", "Hi", "http://x", 1, 1) is False
+
+    # Credentials must never go over a plaintext connection.
+    monkeypatch.setattr(emailer.settings, "SMTP_HOST", "localhost")
+    monkeypatch.setattr(emailer.settings, "SMTP_FROM", "gleaner@example.org")
+    monkeypatch.setattr(emailer.settings, "SMTP_USER", "user")
+    monkeypatch.setattr(emailer.settings, "SMTP_PASSWORD", "pass")
+    monkeypatch.setattr(emailer.settings, "SMTP_TLS", False)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("SMTP must not be contacted")
+
+    monkeypatch.setattr(emailer.smtplib, "SMTP", forbidden)
+    assert emailer.send_download_email("a@example.com", "Hi", "http://x", 1, 1) is False
+
+
+def test_emailer_starttls_uses_verifying_context(client, monkeypatch):
+    import ssl
+
+    import app.emailer as emailer
+
+    calls = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            calls["host"] = host
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def starttls(self, context=None):
+            calls["context"] = context
+
+        def login(self, user, password):
+            calls["login"] = (user, password)
+
+        def send_message(self, msg):
+            calls["sent"] = msg["To"]
+
+    monkeypatch.setattr(emailer.smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(emailer.settings, "SMTP_HOST", "localhost")
+    monkeypatch.setattr(emailer.settings, "SMTP_FROM", "gleaner@example.org")
+    monkeypatch.setattr(emailer.settings, "SMTP_USER", "user")
+    monkeypatch.setattr(emailer.settings, "SMTP_PASSWORD", "pass")
+    monkeypatch.setattr(emailer.settings, "SMTP_TLS", True)
+    assert emailer.send_download_email("a@example.com", "Hi", "http://x", 1, 1) is True
+    assert calls["host"] == "localhost"  # localhost is a real relay attempt
+    assert isinstance(calls["context"], ssl.SSLContext)
+    assert calls["context"].verify_mode == ssl.CERT_REQUIRED
+    assert calls["login"] == ("user", "pass")
+    assert calls["sent"] == "a@example.com"

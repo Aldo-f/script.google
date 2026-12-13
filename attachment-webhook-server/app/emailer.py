@@ -1,5 +1,14 @@
-"""Notification email sending via SMTP."""
+"""Notification email sending via SMTP.
+
+Modes (see config.Settings.SMTP_HOST):
+- ``SMTP_HOST`` unset: misconfiguration. validate() refuses to start, and
+  sending here fails (returns False) rather than pretending success.
+- ``SMTP_HOST`` empty: explicit mock/no-mail mode for tests and local dev.
+  The signed download URL is a bearer credential, so it is never logged.
+- Any hostname, including "localhost": a real relay attempt.
+"""
 import smtplib
+import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from html import escape
@@ -8,9 +17,24 @@ from .config import settings
 
 
 def send_download_email(to_email: str, subject: str, url: str, zip_size: int, count: int) -> bool:
-    if not settings.SMTP_HOST or settings.SMTP_HOST == "localhost":
-        print(f"[EMAIL-MOCK] to={to_email} url={url}")
+    if settings.SMTP_HOST is None:
+        print("[EMAIL ERROR] SMTP_HOST is not set; notification not sent")
+        return False
+    if settings.SMTP_HOST == "":
+        # Mock mode: note the recipient only — never the signed URL.
+        print(f"[EMAIL-MOCK] notification for {to_email} suppressed (SMTP_HOST empty)")
         return True
+    if bool(settings.SMTP_USER) != bool(settings.SMTP_PASSWORD):
+        print("[EMAIL ERROR] SMTP_USER and SMTP_PASSWORD must be set together")
+        return False
+    if settings.SMTP_USER and not settings.SMTP_TLS:
+        # Never send credentials over a plaintext connection. Unauthenticated
+        # relays (e.g. a local Postfix) remain usable without TLS.
+        print("[EMAIL ERROR] refusing to send SMTP credentials without TLS (set SMTP_TLS=true)")
+        return False
+    if not settings.SMTP_FROM:
+        print("[EMAIL ERROR] SMTP_FROM is not set; notification not sent")
+        return False
 
     clean_subject = " ".join((subject or "").split())
     safe_subject = escape(clean_subject)
@@ -37,7 +61,8 @@ def send_download_email(to_email: str, subject: str, url: str, zip_size: int, co
     try:
         with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as s:
             if settings.SMTP_TLS:
-                s.starttls()
+                # Verify the relay's certificate and hostname.
+                s.starttls(context=ssl.create_default_context())
             if settings.SMTP_USER and settings.SMTP_PASSWORD:
                 s.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
             s.send_message(msg)

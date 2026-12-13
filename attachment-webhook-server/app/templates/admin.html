@@ -39,7 +39,7 @@
 
   <section class="panel">
     <h2 class="panel-title">Add a user</h2>
-    <form method="post" action="/admin/ui/users" class="inline-create" novalidate>
+    <form method="post" action="/admin/ui/users" class="inline-create">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div class="field field-row">
         <label class="field-label" for="new-user-id">Email address</label>
@@ -71,17 +71,26 @@
           </div>
         </div>
         <div class="user-actions">
-          <form method="post" action="/admin/ui/users/{{ u.user_id | urlencode }}/rotate-token" class="inline-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <md-outlined-button type="submit">Rotate token</md-outlined-button>
-            <button type="submit" class="outlined-fallback fallback-button">Rotate token</button>
-          </form>
+          {# Revoked accounts get no actions: rotating a revoked user's token
+             always fails server-side. Confirmation layering as in _item.html. #}
           {% if not u.revoked %}
-          <form method="post" action="/admin/ui/users/{{ u.user_id | urlencode }}/revoke" class="inline-form">
+          <form method="post" action="/admin/ui/users/{{ u.user_id | urlencode }}/rotate-token" class="inline-form"
+                onsubmit="if (!confirm(this.querySelector('[data-confirm]').dataset.confirm)) return false; this.querySelector('[name=confirmed]').value = '1'; return true">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="confirmed" value="">
+            <md-outlined-button type="submit"
+                                data-confirm="Rotate the token for {{ u.user_id }}? The current token will stop working immediately.">Rotate token</md-outlined-button>
+            <button type="submit" class="outlined-fallback fallback-button"
+                    data-confirm="Rotate the token for {{ u.user_id }}? The current token will stop working immediately.">Rotate token</button>
+          </form>
+          <form method="post" action="/admin/ui/users/{{ u.user_id | urlencode }}/revoke" class="inline-form"
+                onsubmit="if (!confirm(this.querySelector('[data-confirm]').dataset.confirm)) return false; this.querySelector('[name=confirmed]').value = '1'; return true">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="confirmed" value="">
             <md-outlined-button type="submit" data-confirm="Revoke all access for {{ u.user_id }}? This cannot be undone."
                                 class="danger-outline">Revoke user</md-outlined-button>
-            <button type="submit" class="outlined-fallback fallback-button">Revoke user</button>
+            <button type="submit" class="outlined-fallback fallback-button"
+                    data-confirm="Revoke all access for {{ u.user_id }}? This cannot be undone.">Revoke user</button>
           </form>
           {% endif %}
         </div>

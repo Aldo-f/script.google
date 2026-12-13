@@ -17,7 +17,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setenv("PUBLIC_BASE_URL", "http://localhost:8000")
     monkeypatch.setenv("DOWNLOAD_TTL_HOURS", "168")
     monkeypatch.setenv("SECURE_COOKIES", "false")
-    monkeypatch.setenv("SMTP_HOST", "localhost")
+    monkeypatch.setenv("SMTP_HOST", "")  # explicit mock mode
 
     for mod in ("app.config", "app.crypto", "app.users", "app.storage",
                 "app.emailer", "app.main"):
@@ -90,6 +90,7 @@ def test_login_page_renders(client):
     assert "Welcome back" in r.text
     assert 'name="token"' in r.text
     assert 'name="csrf_token"' in r.text
+    assert "novalidate" not in r.text  # native required-field validation stays on
     assert "@material/web@2.5.0" not in r.text  # loaded via static/app.js
 
 
@@ -155,7 +156,13 @@ def test_dashboard_lists_item_with_actions(client):
     assert "Download" in r.text
     assert "Revoke link" in r.text
     assert "Delete" in r.text
-    assert "data-confirm=" in r.text
+    # Both the Material buttons and the native fallbacks confirm first.
+    assert r.text.count("data-confirm=") == 4
+    assert "onsubmit=" in r.text
+    # Archive size is the compressed ZIP sum; Gmail space freed is the
+    # original attachment bytes recorded in meta.
+    assert "Archive size" in r.text
+    assert "Gmail space freed" in r.text
 
 
 def test_dashboard_escapes_subject(client):
@@ -177,8 +184,14 @@ def test_ui_delete_requires_csrf(client):
 
     assert client.post(f"/ui/downloads/{dl_id}/delete",
                        data={"csrf_token": "wrong"}).status_code == 403
+    # Without confirmed=1 (JS disabled) the server asks first, deletes nothing.
+    ask = client.post(f"/ui/downloads/{dl_id}/delete",
+                      data={"csrf_token": _csrf(dash.text)})
+    assert ask.status_code == 200
+    assert "Please confirm" in ask.text
+    assert "Hallo" in client.get("/").text
     r = client.post(f"/ui/downloads/{dl_id}/delete",
-                    data={"csrf_token": _csrf(dash.text)})
+                    data={"csrf_token": _csrf(dash.text), "confirmed": "1"})
     assert r.status_code == 303
     assert "notice=deleted" in r.headers["location"]
 
@@ -196,14 +209,16 @@ def test_ui_revoke_keeps_archive_and_blocks_link(client):
 
     assert client.get(url).status_code == 200
     r = client.post(f"/ui/downloads/{dl_id}/revoke",
-                    data={"csrf_token": _csrf(dash.text)})
+                    data={"csrf_token": _csrf(dash.text), "confirmed": "1"})
     assert r.status_code == 303
     assert "notice=link-revoked" in r.headers["location"]
 
     denied = client.get(url, headers={"accept": "text/html"})
     assert denied.status_code == 403
     assert "revoked" in denied.text.lower()
-    assert "Quarterly" not in denied.text
+    # The item's actual subject (and owner) must not leak on the error page.
+    assert "Hallo" not in denied.text
+    assert "alice@example.com" not in denied.text
 
     # The archive itself is still listed for the owner.
     assert item["downloadId"] in client.get("/api/downloads").json()[0]["download_id"]
@@ -261,6 +276,7 @@ def test_admin_login_rejects_bad_token_and_csrf(client):
 def test_admin_ui_create_user_shows_token_once(client):
     _admin_login(client)
     page = client.get("/admin")
+    assert "novalidate" not in page.text  # browser email validation stays on
     r = client.post("/admin/ui/users",
                     data={"user_id": "bob@example.com", "csrf_token": _csrf(page.text)})
     assert r.status_code == 200
@@ -285,7 +301,7 @@ def test_admin_ui_rotate_and_revoke(client):
 
     rotated = client.post(
         "/admin/ui/users/alice@example.com/rotate-token",
-        data={"csrf_token": csrf},
+        data={"csrf_token": csrf, "confirmed": "1"},
     )
     assert rotated.status_code == 200
     assert "copy it now" in rotated.text
@@ -293,13 +309,16 @@ def test_admin_ui_rotate_and_revoke(client):
     page = client.get("/admin")
     revoked = client.post(
         "/admin/ui/users/alice@example.com/revoke",
-        data={"csrf_token": _csrf(page.text)},
+        data={"csrf_token": _csrf(page.text), "confirmed": "1"},
     )
     assert revoked.status_code == 303
     assert "notice=user-revoked" in revoked.headers["location"]
 
     page = client.get("/admin")
     assert "Revoked" in page.text
+    # Revoked accounts get no actions — rotating their token always fails.
+    assert "Rotate token" not in page.text
+    assert "Revoke user" not in page.text
     assert client.post("/webhook/gmail-attachments", json=_payload(),
                        headers={"Authorization": "Bearer anything"}).status_code == 401
 

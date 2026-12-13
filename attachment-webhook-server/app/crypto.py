@@ -8,13 +8,12 @@ The HKDF info is bound to both the tenant hash and the fixed key version.
 """
 import base64
 import hashlib
-from binascii import Error as BinasciiError
 
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from .config import settings
+from .config import decode_key_material, settings
 
 _KEY_VERSION = "v1"
 _ENVELOPE_PREFIX = b"GLEANER-v1:"
@@ -26,17 +25,17 @@ def tenant_hash(user_id: str) -> str:
 
 
 def decode_master_key(raw: str) -> bytes:
-    """Decode a hex or urlsafe-base64 master key."""
-    raw = (raw or "").strip()
-    if not raw:
+    """Decode a hex or urlsafe-base64 master key, strictly.
+
+    Characters outside the base64 alphabet are rejected rather than silently
+    discarded (see config.decode_key_material).
+    """
+    if not (raw or "").strip():
         raise RuntimeError("USER_MASTER_KEY is not set")
     try:
-        key = bytes.fromhex(raw)
-    except ValueError:
-        try:
-            key = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
-        except (ValueError, BinasciiError) as exc:
-            raise RuntimeError("USER_MASTER_KEY is not valid hex or base64") from exc
+        key = decode_key_material(raw)
+    except ValueError as exc:
+        raise RuntimeError("USER_MASTER_KEY is not valid hex or base64") from exc
     if len(key) < 16:
         raise RuntimeError("USER_MASTER_KEY must be at least 16 bytes")
     return key

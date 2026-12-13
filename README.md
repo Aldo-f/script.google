@@ -34,24 +34,30 @@ The archive is clean-slate: there is no legacy Drive backup, no `Rollback.gs`, a
 
 ```bash
 cd attachment-webhook-server
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # runtime deps + pytest/httpx
 python3 -m pytest -q
 ```
 
-Required environment variables:
+Required environment variables (the service refuses to start without them):
 
 | Variable | Purpose |
 |---|---|
 | `USER_MASTER_KEY` | root key for per-tenant HKDF derivation (hex or base64, ≥16 bytes) |
-| `USER_KEY_SALT` | HKDF salt; changing it invalidates existing ciphertext |
-| `SIGNING_SECRET` | HMAC for download links, sessions and CSRF tokens |
+| `SIGNING_SECRET` | HMAC for download links, sessions and CSRF tokens; minimum 16 characters |
 | `ADMIN_TOKEN` | protects `/admin/users` |
-| `PUBLIC_BASE_URL` | public prefix for emailed links |
-| `STORAGE_ROOT` | PVC mount point |
+| `PUBLIC_BASE_URL` | absolute http(s) public prefix for emailed links |
+| `SMTP_HOST` + `SMTP_FROM` | required for real notification email delivery. Empty `SMTP_HOST` is mock/dev mode (no mail sent, link only logged); `localhost` is a real relay attempt, not mock |
+
+Optional environment variables (all have defaults):
+
+| Variable | Purpose |
+|---|---|
+| `USER_KEY_SALT` | HKDF salt (default `gleaner-v1`); set before first upload — changing it invalidates existing ciphertext |
+| `STORAGE_ROOT` | PVC mount point (default `/data/gmail-attachments`) |
 | `DOWNLOAD_TTL_HOURS` | signed-link lifetime (default 168; `0` = never) |
-| `RETENTION_DAYS` | delete old items (`0` = never) |
+| `RETENTION_DAYS` | delete old items (default `0` = never) |
 | `SECURE_COOKIES` | set `Secure` on session cookies (default true) |
-| `SMTP_*` | notification email settings |
+| `SMTP_PORT` / `SMTP_TLS` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM_NAME` | relay port (25), STARTTLS (false), optional relay auth, sender display name (`Gleaner`) |
 
 Generate a user token:
 
@@ -72,7 +78,9 @@ Set these in **Project Settings → Script Properties**:
 Then:
 
 ```bash
-npm run push:attachment
+npm run push:attachment             # from the repo root (the script cds for you)
+cd AttachmentCleaner                # clasp run needs this project's .clasp.json
+                                    # (the repo-root .clasp.json has no scriptId)
 clasp run testWebhookPayload        # verify token + payload shape
 clasp run dryRun                    # non-mutating preview
 clasp run processAttachments        # real run: upload, rewrite, delete originals
@@ -103,4 +111,8 @@ npm run validate
 npm run test:webhook
 ```
 
-Both run in CI via `.github/workflows/validate.yml`.
+CI (`.github/workflows/validate.yml`) runs `npm run validate`, the `.gs`
+syntax/required-function checks (including the shared AI provider functions in
+both reminder projects' local `AIProviders.gs` copies), and the webhook
+pytest suite — the same suite `npm run test:webhook` runs locally, after
+installing `attachment-webhook-server/requirements-dev.txt`.

@@ -5,8 +5,10 @@ instances, encrypts them with a per-tenant key, stores them on a PVC, decrypts
 on demand, and emails a signed download link.
 
 It exists so Gmail attachments can be removed from mailboxes without losing
-access to them. Files on the server are always encrypted; the server performs
-the decryption when a valid download or owner API request is made.
+access to them. Archive payloads on the server (the ZIP and its `meta.json`)
+are always encrypted; the server performs the decryption when a valid
+download or owner API request is made. The user registry, `users.json`, is
+the exception — see "Encryption at rest" below.
 
 ## Security model
 
@@ -65,33 +67,47 @@ ciphertext = "GLEANER-v1:" + Fernet(key).encrypt(plaintext)
 ```
 
 The version is fixed; there is no rotation machinery or legacy-data migration.
-The server decrypts in memory; no plaintext is written to the PVC. Changing
-`USER_KEY_SALT` or losing `USER_MASTER_KEY` makes existing ciphertext
-unreadable, so back up `USER_MASTER_KEY` before enabling uploads.
+The server decrypts archive payloads in memory; no plaintext attachment or
+archive metadata is written to the PVC. Changing `USER_KEY_SALT` or losing
+`USER_MASTER_KEY` makes existing ciphertext unreadable, so back up
+`USER_MASTER_KEY` before enabling uploads.
+
+`STORAGE_ROOT/users.json` is **not** encrypted. It is a plaintext registry
+(written with mode `0600`) holding, per user: `user_id` (the owner's email),
+`token_sha256` (hash only — plaintext tokens are never stored), `created`,
+`revoked`, and `revoked_downloads`. It contains no attachment content, subject
+or sender, but the list of registered owner emails is readable to anyone who
+can read the PVC.
 
 ## Environment
 
 | Variable | Required | Purpose |
 |---|---|---|
 | `USER_MASTER_KEY` | yes | root key for per-tenant derivation (hex or base64, ≥16 bytes) |
-| `USER_KEY_SALT` | recommended | HKDF salt; changing it invalidates ciphertext |
-| `SIGNING_SECRET` | yes | HMAC for download links and session cookies |
+| `SIGNING_SECRET` | yes | HMAC for download links, sessions and CSRF tokens; **minimum 16 characters** |
 | `ADMIN_TOKEN` | yes | protects `/admin/users` |
-| `PUBLIC_BASE_URL` | yes | prefix for emailed links |
-| `STORAGE_ROOT` | yes | PVC mount, default `/data/gmail-attachments` |
+| `PUBLIC_BASE_URL` | yes | absolute http(s) prefix for emailed links; no usable default in production |
+| `SMTP_HOST` | for real delivery | SMTP relay host. **Empty = mock/dev mode: no email is sent**, the link is only logged. `localhost` is a real relay attempt, not mock mode |
+| `SMTP_FROM` | for real delivery | notification sender address |
+| `USER_KEY_SALT` | no (recommended) | HKDF salt, default `gleaner-v1`; set it before first upload — changing it invalidates ciphertext |
+| `STORAGE_ROOT` | no | PVC mount, default `/data/gmail-attachments` |
 | `DOWNLOAD_TTL_HOURS` | no | signed-link lifetime, default `168` (7 days); `0` = never |
-| `RETENTION_DAYS` | no | purge old items, `0` = never |
+| `RETENTION_DAYS` | no | purge old items, default `0` = never |
 | `SECURE_COOKIES` | no | set `Secure` on session cookies, default `true` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, `SMTP_PASSWORD` | yes | notification SMTP |
-| `SMTP_FROM`, `SMTP_FROM_NAME` | no | notification sender identity |
+| `SMTP_PORT` | no | default `25` |
+| `SMTP_TLS` | no | default `false` |
+| `SMTP_USER`, `SMTP_PASSWORD` | no | SMTP auth, only if the relay requires it |
+| `SMTP_FROM_NAME` | no | notification sender display name, default `Gleaner` |
 
-The service refuses to start if a required secret is missing or still a
-placeholder like `change-me-in-production`.
+The service refuses to start if a required value is missing, too short
+(`SIGNING_SECRET` < 16 characters) or still a placeholder like
+`change-me-in-production`. `SMTP_HOST`/`SMTP_FROM` are required for real
+email delivery; leaving `SMTP_HOST` empty is the explicit mock/dev mode.
 
 ## Local test
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # runtime deps + pytest/httpx
 python3 -m pytest -q
 ```
 

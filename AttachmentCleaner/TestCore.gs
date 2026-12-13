@@ -12,7 +12,9 @@ function runAllCoreTests() {
     testProcessAttachmentsExists_,
     testWebhookHelpersExist_, testGetWebhookTokenMissing_,
     testWebhookPayloadShape_,
-    testDryRunDoesNotMutate_, testPermanentDeleteOrder_
+    testDryRunDoesNotMutate_, testPermanentDeleteOrder_,
+    testStripAttachmentsFromRaw_, testInsertRewrittenMessage_,
+    testArchiveStateReuseAndCompletion_
   ].forEach(s => { try { s(results); } catch (e) { results.push({label:'[CRASH] '+(s.name||'?')+': '+e.message, ok:false}); } });
   const passed = results.filter(r=>r.ok).length, failed = results.filter(r=>!r.ok).length;
   Logger.log('=== AttachmentCleaner Tests === '+passed+' passed, '+failed+' failed ===');
@@ -165,6 +167,8 @@ function testWebhookPayloadShape_(r) {
       r.push(assert_('webhook payload: has ' + key,
         !!captured && Object.prototype.hasOwnProperty.call(captured, key)));
     });
+    r.push(assert_('webhook payload: messageId is the stable Gmail id',
+      !!captured && captured.messageId === 'm-payload'));
     r.push(assert_('webhook payload: notifyEmail from Script Property',
       !!captured && captured.notifyEmail === 'notify@example.com'));
 
@@ -207,8 +211,9 @@ function testDryRunDoesNotMutate_(r) {
   CONFIG.PERMANENTLY_DELETE_ORIGINAL = true;
   CONFIG.TRASH_MESSAGES = true;
 
+  let result = null;
   try {
-    processAttachments([makeFakeThread_('m-dry', function () { calls.trash++; })]);
+    result = processAttachments([makeFakeThread_('m-dry', function () { calls.trash++; })]);
   } finally {
     CONFIG.DRY_RUN = saved.DRY_RUN;
     CONFIG.PERMANENTLY_DELETE_ORIGINAL = saved.PERMANENTLY_DELETE_ORIGINAL;
@@ -221,6 +226,8 @@ function testDryRunDoesNotMutate_(r) {
     restoreProps();
   }
 
+  r.push(assert_('dry-run: message was visited (processed === 1)',
+    !!result && result.processed === 1));
   r.push(assert_('dry-run: no webhook upload', calls.upload === 0));
   r.push(assert_('dry-run: no stripAttachmentsFromRaw_', calls.strip === 0));
   r.push(assert_('dry-run: no insertRewrittenMessage_', calls.insert === 0));
@@ -235,6 +242,7 @@ function testPermanentDeleteOrder_(r) {
     TRASH_MESSAGES: CONFIG.TRASH_MESSAGES
   };
   const calls = { upload: 0, insert: 0, remove: 0, trash: 0 };
+  const removeArgs = [];
   const order = [];
   const origUpload = uploadMessageAttachments_;
   const origStrip = stripAttachmentsFromRaw_;
@@ -245,8 +253,8 @@ function testPermanentDeleteOrder_(r) {
     get: function () { return { raw: 'mock-raw' }; },
     remove: function (userId, messageId) {
       calls.remove++;
+      removeArgs.push([userId, messageId]);
       order.push('delete');
-      if (userId !== 'me' || !messageId) throw new Error('remove() called with wrong arguments');
     }
   });
 
@@ -283,6 +291,154 @@ function testPermanentDeleteOrder_(r) {
   r.push(assert_('order: upload called once', calls.upload === 1));
   r.push(assert_('order: insert called once', calls.insert === 1));
   r.push(assert_('order: delete called once', calls.remove === 1));
+  // Asserted here, outside processAttachments' error handling, so a wrong
+  // argument cannot be swallowed by its per-thread catch.
+  r.push(assert_('order: remove called with (me, m-order)',
+    removeArgs.length === 1 && removeArgs[0][0] === 'me' && removeArgs[0][1] === 'm-order'));
   r.push(assert_('order: no trash fallback', calls.trash === 0));
   r.push(assert_('order: upload → insert → delete', order.join(',') === 'upload,insert,delete'));
+}
+
+/**
+ * The stripper must remove attachment parts and must throw — never return
+ * the unchanged original — when removal cannot be verified.
+ */
+function testStripAttachmentsFromRaw_(r) {
+  const raw = [
+    'From: sender@example.com',
+    'To: owner@example.com',
+    'Subject: Strip test',
+    'Date: Wed, 01 Jan 2020 00:00:00 +0000',
+    'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="test-boundary"',
+    '',
+    '--test-boundary',
+    'Content-Type: text/plain; charset="UTF-8"',
+    '',
+    'hello body',
+    '--test-boundary',
+    'Content-Type: application/pdf; name="report.pdf"',
+    'Content-Disposition: attachment; filename="report.pdf"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    'QUJD',
+    '--test-boundary--',
+    ''
+  ].join('\r\n');
+  const clean = stripAttachmentsFromRaw_(raw, ['report.pdf'], 'https://example.com/d/1');
+  const cleanText = Utilities.newBlob(Utilities.base64DecodeWebSafe(clean)).getDataAsString();
+  r.push(assert_('strip: body kept', cleanText.includes('hello body')));
+  r.push(assert_('strip: attachment disposition removed',
+    !/Content-Disposition:\s*attachment/i.test(cleanText)));
+  r.push(assert_('strip: attachment payload removed', !cleanText.includes('QUJD')));
+  r.push(assert_('strip: note with download URL added',
+    cleanText.includes('report.pdf') && cleanText.includes('https://example.com/d/1')));
+
+  // No MIME boundary: removal cannot be verified, so it must throw rather
+  // than hand back the attachment-bearing original for insert + delete.
+  let threw = false;
+  try {
+    stripAttachmentsFromRaw_(
+      'From: a@example.com\r\nSubject: x\r\n\r\nplain body',
+      ['report.pdf'], '');
+  } catch (e) { threw = true; }
+  r.push(assert_('strip: unverifiable message throws instead of returning original', threw));
+}
+
+/**
+ * The rewritten copy must be inserted into the original thread with the
+ * original internal date (internalDateSource=dateHeader).
+ */
+function testInsertRewrittenMessage_(r) {
+  const origFetch = UrlFetchApp;
+  const origScriptApp = ScriptApp;
+  let capturedUrl = '';
+  let capturedPayload = null;
+  UrlFetchApp = {
+    fetch: function (url, options) {
+      capturedUrl = url;
+      capturedPayload = JSON.parse(options.payload);
+      return {
+        getResponseCode: function () { return 200; },
+        getContentText: function () { return JSON.stringify({ id: 'new-id' }); }
+      };
+    }
+  };
+  ScriptApp = { getOAuthToken: function () { return 'test-token'; } };
+  try {
+    insertRewrittenMessage_('cmF3', 'thread-123', null);
+  } finally {
+    UrlFetchApp = origFetch;
+    ScriptApp = origScriptApp;
+  }
+  r.push(assert_('insert: threadId in Message resource',
+    !!capturedPayload && capturedPayload.threadId === 'thread-123'));
+  r.push(assert_('insert: raw in Message resource',
+    !!capturedPayload && capturedPayload.raw === 'cmF3'));
+  r.push(assert_('insert: internalDateSource=dateHeader',
+    capturedUrl.indexOf('internalDateSource=dateHeader') !== -1));
+}
+
+/**
+ * Idempotency: a recorded upload is reused after a rewrite failure (no
+ * second upload), and a completed message whose original was left in
+ * place is not reprocessed on the next run (no duplicate insert).
+ */
+function testArchiveStateReuseAndCompletion_(r) {
+  const saved = {
+    DRY_RUN: CONFIG.DRY_RUN,
+    PERMANENTLY_DELETE_ORIGINAL: CONFIG.PERMANENTLY_DELETE_ORIGINAL,
+    TRASH_MESSAGES: CONFIG.TRASH_MESSAGES
+  };
+  const calls = { upload: 0, strip: 0, insert: 0, remove: 0, trash: 0 };
+  const origUpload = uploadMessageAttachments_;
+  const origStrip = stripAttachmentsFromRaw_;
+  const origInsert = insertRewrittenMessage_;
+  const restoreProps = mockProperties_({});
+  const restoreSession = mockSession_('state@example.com');
+  const restoreGmail = mockGmail_({
+    get: function () { return { raw: 'mock-raw' }; },
+    remove: function () { calls.remove++; }
+  });
+
+  uploadMessageAttachments_ = function () {
+    calls.upload++;
+    return { downloadUrl: 'https://example.com/d/abc', zipSize: 1, attachmentCount: 1, downloadId: 'd1' };
+  };
+  // First attempt: rewrite fails after the upload succeeded.
+  stripAttachmentsFromRaw_ = function () { calls.strip++; throw new Error('rewrite failed'); };
+  insertRewrittenMessage_ = function () { calls.insert++; return { id: 'new-id' }; };
+
+  CONFIG.DRY_RUN = false;
+  CONFIG.PERMANENTLY_DELETE_ORIGINAL = false;
+  CONFIG.TRASH_MESSAGES = false; // original left untouched
+
+  try {
+    const thread = makeFakeThread_('m-state', function () { calls.trash++; });
+    processAttachments([thread]);
+    r.push(assert_('state: failed rewrite inserted nothing', calls.insert === 0));
+
+    // Retry with a working stripper: must reuse the recorded archive.
+    stripAttachmentsFromRaw_ = function () { calls.strip++; return 'clean'; };
+    processAttachments([thread]);
+    r.push(assert_('state: retry reuses recorded upload (no re-upload)', calls.upload === 1));
+    r.push(assert_('state: retry inserts rewritten copy once', calls.insert === 1));
+
+    // Original still in Gmail (deletion disabled): next hourly run skips it.
+    const third = processAttachments([thread]);
+    r.push(assert_('state: completed message not reprocessed',
+      calls.upload === 1 && calls.insert === 1 && third.processed === 0));
+    r.push(assert_('state: original never deleted/trashed in this config',
+      calls.remove === 0 && calls.trash === 0));
+  } finally {
+    CONFIG.DRY_RUN = saved.DRY_RUN;
+    CONFIG.PERMANENTLY_DELETE_ORIGINAL = saved.PERMANENTLY_DELETE_ORIGINAL;
+    CONFIG.TRASH_MESSAGES = saved.TRASH_MESSAGES;
+    uploadMessageAttachments_ = origUpload;
+    stripAttachmentsFromRaw_ = origStrip;
+    insertRewrittenMessage_ = origInsert;
+    restoreGmail();
+    restoreSession();
+    restoreProps();
+  }
 }

@@ -34,8 +34,11 @@
 
   <section class="stats" aria-label="Storage summary">
     <div class="stat"><span class="stat-value">{{ items|length }}</span><span class="stat-label">Archives</span></div>
-    <div class="stat"><span class="stat-value">{{ total_mb }} MB</span><span class="stat-label">Stored securely</span></div>
-    <div class="stat"><span class="stat-value">{{ total_mb }} MB</span><span class="stat-label">Gmail space freed</span></div>
+    {# total_attachment_mb sums the original attachment bytes removed from
+       Gmail; total_mb is the compressed archive size actually stored. #}
+    <div class="stat"><span class="stat-value">{{ total_attachment_mb }} MB</span><span class="stat-label">Gmail space freed</span></div>
+    <div class="stat"><span class="stat-value">{{ total_mb }} MB</span><span class="stat-label">Archive size</span></div>
+    <div class="stat"><span class="stat-value">{{ items|sum(attribute='attachment_count') }}</span><span class="stat-label">Attachments</span></div>
   </section>
 
   {% if items %}

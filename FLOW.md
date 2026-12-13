@@ -12,7 +12,7 @@ flowchart TD
     F --> G[ POST /webhook/gmail-attachments with Bearer WEBHOOK_TOKEN ]
     G --> H[ Webhook: verify token to user_id to tenant_hash ]
     H --> I[ Webhook: build ZIP, encrypt with HKDF derived Fernet key, write .enc files ]
-    I --> J[ Webhook: signed download link with exp, email to registered owner ]
+    I --> J[ Webhook: signed download link with exp, email to payload.notifyEmail if set, otherwise the registered owner ]
     J --> K[ Apps Script: strip attachments from raw RFC 2822 message ]
     K --> L[ Apps Script: insert small rewritten email with note + download link ]
     L --> M{ PERMANENTLY_DELETE_ORIGINAL? }
@@ -29,12 +29,21 @@ flowchart TD
     C -->|no| D[ 403 ]
     C -->|yes| E{ owner revoked this item? }
     E -->|yes| D
-    E -->|no| F[ Webhook decrypts ciphertext in memory ]
-    F --> G[ ZIP streamed to downloader. No login required. ]
+    E -->|no| F[ Webhook decrypts the whole ZIP into memory ]
+    F --> G[ Buffered ZIP returned to downloader, not streamed. No login required. ]
 
     H[ Owner dashboard / API ] --> I[ Bearer token or signed session cookie ]
     I --> J[ List, delete, revoke: only that tenant's records ]
 ```
+
+The notification recipient is an override, not always the registered owner:
+when the Apps Script payload sets `notifyEmail` (from the optional
+`GLEANER_NOTIFY_EMAIL` Script Property, defaulting to the active Google user),
+the webhook emails the signed link there instead of to the token's `user_id`.
+Retries are idempotent: the payload carries the stable Gmail `messageId` for
+backend dedupe, and AttachmentCleaner records per-message upload/completion
+markers in Script Properties so a failed rewrite reuses the recorded archive
+and a completed message left in Gmail is not reprocessed.
 
 Tenant isolation and encryption:
 

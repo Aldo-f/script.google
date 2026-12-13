@@ -10,7 +10,7 @@
 | `FollowUpReminder/` | AWV case follow-up digests/escalations | weekly Tue/Thu + daily label sync |
 | `AttachmentCleaner/` | Moves large Gmail attachments to Gleaner, frees Gmail storage | hourly |
 | `attachment-webhook-server/` | Multi-tenant, encrypted attachment store | FastAPI service |
-| `shared/AIProviders.gs` | Gemini → FreeLLMAPI → OpenRouter waterfall | deployed to both reminder projects |
+| `shared/AIProviders.gs` | Gemini → FreeLLMAPI → OpenRouter waterfall | reference copy only — see below; each reminder project deploys its own local `AIProviders.gs` |
 
 ## Dev commands
 
@@ -38,7 +38,7 @@ Tests in the Apps Script projects are run manually in the editor via `runAllTest
 - Identity is the bearer token; only `sha256(token)` is stored in `STORAGE_ROOT/users.json`.
 - Tenant = `sha256(user_id)[:32]`; the raw email never appears in a filesystem path.
 - All storage operations go through `app/storage.py` with a `user_id`. Never build a path directly from request input.
-- Files on PVC are Fernet-encrypted with `HKDF-SHA256(USER_MASTER_KEY, salt=USER_KEY_SALT, info="<tenant_hash>:v1")` and stored under a fixed `GLEANER-v1:` envelope. No plaintext attachment or metadata may be written to `STORAGE_ROOT`.
+- Archive payloads on PVC (ZIP + `meta.json`) are Fernet-encrypted with `HKDF-SHA256(USER_MASTER_KEY, salt=USER_KEY_SALT, info="<tenant_hash>:v1")` and stored under a fixed `GLEANER-v1:` envelope. No plaintext attachment or archive metadata may be written to `STORAGE_ROOT`. The one plaintext file is the `users.json` registry (`user_id`, `token_sha256`, `created`, `revoked`, `revoked_downloads`; never plaintext tokens).
 - Downloads use signed capability links (`tenant:download_id:exp`) so a forwarded link works without login; listing, deleting, and revoking require the owner's token/session.
 - The server decrypts. There is no browser-side crypto and no key in a URL fragment.
 - `ADMIN_TOKEN` guards the admin API and `/admin` page; `SIGNING_SECRET` signs links, sessions and CSRF tokens; `USER_MASTER_KEY` loss means total data loss.
@@ -49,6 +49,7 @@ Tests in the Apps Script projects are run manually in the editor via `runAllTest
 - `DRY_RUN` is non-mutating: no rewrite, no delete, no upload.
 - Never delete an original unless upload + rewritten-message insert both succeeded.
 - `PERMANENTLY_DELETE_ORIGINAL: true` by default; `TRASH_MESSAGES` is the fallback when permanent deletion is disabled.
+- Idempotency: the webhook payload carries the stable Gmail `messageId` (backend dedupes on it), and per-message upload/completion markers in Script Properties (`CLEANER_ARCHIVE_<messageId>`, pruned to `CONFIG.ARCHIVE_STATE_MAX_ENTRIES`) make retries reuse a recorded upload and stop reprocessing when the original was left in Gmail. The upload list includes inline images — the same list that is stripped/noted — so nothing stripped was left unarchived. The stripper throws instead of returning the unchanged original when attachment removal cannot be verified.
 - The webhook is the **only** backup path — there is no Drive fallback, no `Rollback.gs`, and no legacy migration script.
 
 ## Gleaner web UI
@@ -62,7 +63,7 @@ Tests in the Apps Script projects are run manually in the editor via `runAllTest
 ## Conventions / anti-patterns
 
 - Do not hard-code API keys or tokens — Script Properties only.
-- Do not edit per-project `AIProviders.gs`; canonical source is `shared/AIProviders.gs`.
+- `AIProviders.gs` has **no sync mechanism**: clasp pushes each project's *local* copy (`LabelReminder/.clasp.json` / `FollowUpReminder/.clasp.json` list `AIProviders.gs`; the root `.clasp.json` has no `scriptId` and is not a push target, and `scripts/` contains only `validate.js`). Editing `shared/AIProviders.gs` alone changes nothing that deploys. Treat `shared/` as the reference copy: apply every change to all three files (`shared/`, `LabelReminder/`, `FollowUpReminder/`), preserving the intentional per-project differences (e.g. the `X-Title` header), then verify with `diff` that only those differences remain. The copies have already drifted slightly — check before assuming they match.
 - Do not add `doGet`/`doPost` to Apps Script projects — they are time-triggered.
 - Keep `.clasp.json` `filePushOrder` in sync with actual files; the root list used to reference a non-existent `FollowUpReminder/src/` tree.
 - `AttachmentCleaner` helper functions use a trailing `_`; entry points do not. CI checks entry points only.
@@ -71,6 +72,6 @@ Tests in the Apps Script projects are run manually in the editor via `runAllTest
 
 ## Deployment notes (infra repo, not here)
 
-- Secrets come from Kubernetes Secret `gleaner-webhook-secrets`: `USER_MASTER_KEY`, `USER_KEY_SALT`, `SIGNING_SECRET`, `ADMIN_TOKEN`.
+- Secrets come from Kubernetes Secret `gleaner-webhook-secrets`: `USER_MASTER_KEY`, `USER_KEY_SALT`, `SIGNING_SECRET` (≥16 characters), `ADMIN_TOKEN`. `PUBLIC_BASE_URL` is required; `SMTP_HOST`/`SMTP_FROM` are required for real email delivery (empty `SMTP_HOST` = mock/dev mode, no mail sent; `localhost` is a real relay attempt, not mock).
 - PVC `gleaner-webhook-storage` must use `longhorn`; Helm must inject secrets via `envFrom`, not plaintext values.
 - Back up `USER_MASTER_KEY` before enabling real uploads — losing it makes every archive unreadable. There is no key-rotation or legacy-migration tooling; start with a clean store.

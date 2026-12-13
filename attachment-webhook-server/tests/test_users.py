@@ -12,7 +12,7 @@ def store(monkeypatch, tmp_path):
     monkeypatch.setenv("SIGNING_SECRET", "test-signing-secret")
     monkeypatch.setenv("ADMIN_TOKEN", "admin-secret")
     monkeypatch.setenv("PUBLIC_BASE_URL", "http://localhost:8000")
-    monkeypatch.setenv("SMTP_HOST", "localhost")
+    monkeypatch.setenv("SMTP_HOST", "")  # explicit mock mode
     import app.config as cfg
     importlib.reload(cfg)
     cfg.settings.ensure_dirs()
@@ -96,3 +96,55 @@ def test_revoked_downloads_are_tracked_by_tenant(store):
     fresh = users_mod.UserStore()
     fresh.load()
     assert fresh.is_download_revoked(tenant, "dl-1")
+
+
+@pytest.mark.parametrize("bad", [
+    "not-an-email", "alice@nodot", "a|b@example.com", "alice @example.com",
+    "", "   ", "@example.com", "alice@", "alice@@example.com",
+])
+def test_add_user_rejects_non_email_ids(store, bad):
+    with pytest.raises(ValueError):
+        store.add_user(bad)
+    assert store.list_users() == []
+
+
+def test_add_user_normalizes_email(store):
+    token = store.add_user("  Alice@Example.COM ")
+    assert store.list_users()[0]["user_id"] == "alice@example.com"
+    assert store.user_id_for_token(token) == "alice@example.com"
+    with pytest.raises(ValueError):
+        store.add_user("ALICE@example.com")
+
+
+def _fail_persist(store, monkeypatch):
+    def boom():
+        raise OSError("disk full")
+    monkeypatch.setattr(store, "_persist", boom)
+
+
+def test_add_user_rolls_back_when_persist_fails(store, monkeypatch):
+    _fail_persist(store, monkeypatch)
+    with pytest.raises(OSError):
+        store.add_user("alice@example.com")
+    # No half-created user in memory; a retry after fixing the disk works
+    # instead of failing with "user already exists".
+    assert store.list_users() == []
+    del store._persist  # restore the real persist
+    token = store.add_user("alice@example.com")
+    assert store.user_id_for_token(token) == "alice@example.com"
+
+
+def test_rotate_and_revoke_roll_back_when_persist_fails(store, monkeypatch):
+    token = store.add_user("alice@example.com")
+    _fail_persist(store, monkeypatch)
+    with pytest.raises(OSError):
+        store.rotate_token("alice@example.com")
+    assert store.user_id_for_token(token) == "alice@example.com"
+    with pytest.raises(OSError):
+        store.revoke_user("alice@example.com")
+    assert store.user_id_for_token(token) == "alice@example.com"
+    assert store.is_user_revoked("alice@example.com") is False
+    with pytest.raises(OSError):
+        store.revoke_download("alice@example.com", "dl-1")
+    from app.crypto import tenant_hash
+    assert not store.is_download_revoked(tenant_hash("alice@example.com"), "dl-1")

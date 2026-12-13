@@ -2,21 +2,54 @@
 
 Only SHA-256 hashes of bearer tokens are persisted. User records also carry a
 revocation flag and the list of capability links that their owner has revoked.
+
+User ids are email addresses. They are validated and normalized (stripped,
+lowercased) on creation — in particular they may not contain "|", the session
+cookie field delimiter, or whitespace/control characters. Records loaded from
+disk are grandfathered as-is so pre-validation accounts keep working.
 """
+import copy
 import hashlib
 import json
-import os
 import secrets
 import threading
 import time
 from pathlib import Path
 
+from email_validator import EmailNotValidError, validate_email
+
 from .config import settings
 from .crypto import tenant_hash
+from .storage import atomic_write
 
 
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def normalize_user_id(user_id: str) -> str:
+    """Validate a new user id as an email address and normalize it.
+
+    Raises ValueError for anything that is not a plausible email address.
+    """
+    if not isinstance(user_id, str):
+        raise ValueError("user_id must be an email address")
+    candidate = user_id.strip().lower()
+    if not candidate or "|" in candidate or any(c.isspace() for c in candidate):
+        raise ValueError(f"invalid user_id (must be an email address): {user_id!r}")
+    try:
+        validate_email(candidate, check_deliverability=False)
+    except EmailNotValidError as exc:
+        raise ValueError(f"invalid user_id (must be an email address): {user_id!r}") from exc
+    return candidate
+
+
+def is_valid_email(value: str) -> bool:
+    try:
+        normalize_user_id(value)
+    except ValueError:
+        return False
+    return True
 
 
 class UserStore:
@@ -42,14 +75,24 @@ class UserStore:
 
     def _persist(self) -> None:
         """Atomically write the registry (caller must hold ``self._lock``)."""
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump({"users": self._users}, handle, indent=2)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(tmp, 0o600)
-        tmp.replace(self.path)
+        atomic_write(self.path, json.dumps({"users": self._users}, indent=2).encode())
+
+    def _commit(self, mutate) -> None:
+        """Apply ``mutate`` and persist; roll back in-memory state on failure.
+
+        Without this, a failed persist left e.g. a new user in memory whose
+        token was never returned, and every retry then failed with
+        "user already exists".
+        """
+        snapshot_users = copy.deepcopy(self._users)
+        snapshot_tokens = dict(self._tokens)
+        try:
+            mutate()
+            self._persist()
+        except BaseException:
+            self._users = snapshot_users
+            self._tokens = snapshot_tokens
+            raise
 
     def _find(self, user_id: str) -> dict | None:
         return next((u for u in self._users if u["user_id"] == user_id), None)
@@ -58,6 +101,7 @@ class UserStore:
         return next((u for u in self._users if tenant_hash(u["user_id"]) == tenant), None)
 
     def add_user(self, user_id: str) -> str:
+        user_id = normalize_user_id(user_id)
         with self._lock:
             if self._find(user_id):
                 raise ValueError(f"user already exists: {user_id}")
@@ -69,9 +113,12 @@ class UserStore:
                 "revoked": False,
                 "revoked_downloads": [],
             }
-            self._users.append(entry)
-            self._tokens[entry["token_sha256"]] = user_id
-            self._persist()
+
+            def mutate() -> None:
+                self._users.append(entry)
+                self._tokens[entry["token_sha256"]] = user_id
+
+            self._commit(mutate)
             return raw
 
     def user_id_for_token(self, token: str) -> str | None:
@@ -88,9 +135,12 @@ class UserStore:
             entry = self._find(user_id)
             if not entry:
                 raise ValueError(f"unknown user: {user_id}")
-            entry["revoked"] = True
-            self._tokens.pop(entry["token_sha256"], None)
-            self._persist()
+
+            def mutate() -> None:
+                entry["revoked"] = True
+                self._tokens.pop(entry["token_sha256"], None)
+
+            self._commit(mutate)
 
     def rotate_token(self, user_id: str) -> str:
         with self._lock:
@@ -100,10 +150,14 @@ class UserStore:
             if entry.get("revoked", False):
                 raise ValueError(f"user is revoked: {user_id}")
             raw = secrets.token_urlsafe(32)
-            self._tokens.pop(entry["token_sha256"], None)
-            entry["token_sha256"] = token_hash(raw)
-            self._tokens[entry["token_sha256"]] = user_id
-            self._persist()
+            new_hash = token_hash(raw)
+
+            def mutate() -> None:
+                self._tokens.pop(entry["token_sha256"], None)
+                entry["token_sha256"] = new_hash
+                self._tokens[new_hash] = user_id
+
+            self._commit(mutate)
             return raw
 
     def revoke_download(self, user_id: str, download_id: str) -> None:
@@ -111,10 +165,13 @@ class UserStore:
             entry = self._find(user_id)
             if not entry:
                 raise ValueError(f"unknown user: {user_id}")
-            revoked = entry.setdefault("revoked_downloads", [])
-            if download_id not in revoked:
-                revoked.append(download_id)
-                self._persist()
+            if download_id in entry.get("revoked_downloads", []):
+                return
+
+            def mutate() -> None:
+                entry.setdefault("revoked_downloads", []).append(download_id)
+
+            self._commit(mutate)
 
     def is_download_revoked(self, tenant: str, download_id: str) -> bool:
         with self._lock:
