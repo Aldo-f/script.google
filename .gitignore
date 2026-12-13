@@ -9,5 +9,6 @@ credentials.json
 .DS_Store
 *.js
 !attachment-webhook-server/app/static/js/app.js
+!attachment-webhook-server/app/static/vendor/material-web.js
 creds.json
 graphify-out/

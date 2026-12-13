@@ -48,8 +48,11 @@ in `app/templates/`, with local assets in `app/static/`:
 
 Downloads stay direct: the signed link returns the ZIP immediately, so a
 receiver who opens a forwarded link needs no account. Material Web Components
-are pinned to `@material/web@2.5.0` and loaded as ES modules from esm.sh;
-native HTML controls remain usable if the CDN is unreachable. Session cookies
+are pinned to `@material/web@2.5.0` and self-hosted as a bundle under
+`app/static/vendor/` (with the subset Material Symbols icon font), so the UI
+loads no third-party code; native HTML controls remain usable if the bundle
+fails to load. Rebuild via `scripts/build-vendor.mjs` — see
+`app/static/vendor/README.md`. Session cookies
 are HttpOnly/SameSite=Lax (Secure unless `SECURE_COOKIES=false`), and all
 state-changing forms require a signed CSRF token.
 

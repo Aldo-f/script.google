@@ -55,7 +55,7 @@ Tests in the Apps Script projects are run manually in the editor via `runAllTest
 ## Gleaner web UI
 
 - Jinja2 templates live in `attachment-webhook-server/app/templates/`; local assets in `app/static/`. The Dockerfile copies the whole `app/` directory, so both are included.
-- Material Web Components are pinned (`@material/web@2.5.0`) and loaded as ES modules from esm.sh in `app/static/js/app.js`. Native HTML controls remain as fallbacks if the CDN is unavailable.
+- Material Web Components are pinned (`@material/web@2.5.0`) and self-hosted: bundled into `app/static/vendor/material-web.js`, imported by `app/static/js/app.js`; the Material Symbols icon font is subset and self-hosted alongside it. Rebuild with `scripts/build-vendor.mjs` (see `app/static/vendor/README.md`); add new icon names there. Native HTML controls remain as fallbacks if the bundle fails to load. CSP stays `script-src 'self'` — do not reintroduce CDN origins.
 - Pages: `/login` (owner token), `/` (dashboard with search, download, revoke, delete), `/admin` (create/revoke users, rotate tokens, admin sign-in). Download links still go straight to the ZIP.
 - Every state-changing UI form carries a signed CSRF token; session cookies are HttpOnly/SameSite=Lax (Secure unless `SECURE_COOKIES=false`).
 - Jinja2 autoescaping is always on — never mark user-supplied subject/sender as `safe`.

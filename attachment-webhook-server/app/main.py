@@ -146,19 +146,18 @@ templates = Jinja2Templates(directory=str(_BASE_DIR / "templates"))
 app.mount("/static", StaticFiles(directory=str(_BASE_DIR / "static")), name="static")
 
 
-# The UI currently loads Material Web Components from esm.sh and the Material
-# Symbols font from Google Fonts; the CSP allows exactly those origins plus
-# self, so it can be tightened to 'self' once the frontend self-hosts them.
+# Material Web Components and the Material Symbols font are self-hosted under
+# /static/vendor/, so the CSP needs no third-party origins.
 _CONTENT_SECURITY_POLICY = (
     "default-src 'self'; "
-    "script-src 'self' https://esm.sh; "
+    "script-src 'self'; "
     # Inline onsubmit confirm() handlers on destructive fallback forms must
     # keep working if app.js itself fails to load; script blocks stay blocked.
     "script-src-attr 'unsafe-inline'; "
-    "style-src 'self' https://fonts.googleapis.com; "
-    "font-src 'self' https://fonts.gstatic.com; "
+    "style-src 'self'; "
+    "font-src 'self'; "
     "img-src 'self' data:; "
-    "connect-src 'self' https://esm.sh; "
+    "connect-src 'self'; "
     "object-src 'none'; "
     "base-uri 'self'; "
     "form-action 'self'; "

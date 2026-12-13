@@ -1,14 +1,8 @@
-// Gleaner UI — pinned Material Web Components from esm.sh.
-// Plain HTML controls remain usable if the CDN is unavailable.
-//
-// TODO(self-host): this executes third-party code in the authenticated origin.
-// Pinning the exact version limits drift but does not remove that trust, and
-// SRI cannot cover a dynamic import() module graph. To self-host: bundle the
-// five components below from @material/web@2.5.0 (e.g. `npm pack` the package
-// and bundle with esbuild/rollup), serve the bundle under /static/vendor/,
-// point MW_BASE at it, self-host the Material Symbols font the same way, then
-// tighten CSP to script-src 'self' (dropping esm.sh/fonts.googleapis.com).
-const MW_BASE = 'https://esm.sh/@material/web@2.5.0';
+// Gleaner UI — Material Web Components are self-hosted: @material/web@2.5.0
+// bundled into /static/vendor/material-web.js (see static/vendor/README.md),
+// so no third-party code runs in the authenticated origin. Plain HTML
+// controls remain usable if the bundle fails to load.
+const MW_BUNDLE = '/static/vendor/material-web.js';
 
 // Material Symbols are ligatures: until the icon font loads (or if it fails),
 // the raw text ("admin_panel_settings") would show. app.css keeps icons
@@ -23,20 +17,10 @@ if (document.fonts && document.fonts.load) {
     .catch(() => { /* leave icons hidden */ });
 }
 
-// Only import components the pages actually use — one bad import would break
-// the whole module, and unused components just add weight.
-const COMPONENTS = [
-  'button/filled-button.js',
-  'button/outlined-button.js',
-  'button/text-button.js',
-  'textfield/outlined-text-field.js',
-  'dialog/dialog.js',
-];
-
 let materialReady = false;
 
 async function loadMaterial() {
-  await Promise.all(COMPONENTS.map((path) => import(`${MW_BASE}/${path}`)));
+  await import(MW_BUNDLE);
   materialReady = true;
   // Forms rely on native validation (no novalidate). In Material mode the
   // native input is display:none, and an invalid hidden control blocks

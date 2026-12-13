@@ -1,4 +1,12 @@
 /* Gleaner UI — Google Material look and feel, responsive, no build step. */
+/* Self-hosted Material Symbols (subset; see static/vendor/README.md). */
+@font-face {
+  font-family: "Material Symbols Outlined";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url("/static/vendor/material-symbols-outlined.woff2") format("woff2");
+}
 :root {
   --md-sys-color-primary: #1a73e8;
   --md-sys-color-on-primary: #ffffff;

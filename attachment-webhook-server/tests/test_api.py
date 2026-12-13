@@ -368,7 +368,10 @@ def test_security_headers_present(client):
     r = client.get("/login")
     csp = r.headers["content-security-policy"]
     assert "default-src 'self'" in csp
-    assert "https://esm.sh" in csp
+    # Material Web + icon font are self-hosted: no third-party origins.
+    assert "script-src 'self';" in csp
+    assert "esm.sh" not in csp
+    assert "googleapis.com" not in csp and "gstatic.com" not in csp
     assert "frame-ancestors 'none'" in csp
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["referrer-policy"] == "no-referrer"
@@ -444,3 +447,19 @@ def test_emailer_starttls_uses_verifying_context(client, monkeypatch):
     assert calls["context"].verify_mode == ssl.CERT_REQUIRED
     assert calls["login"] == ("user", "pass")
     assert calls["sent"] == "a@example.com"
+
+
+def test_vendored_frontend_assets_served(client):
+    # Self-hosted Material Web bundle + icon font (Cubic #10): served from
+    # /static/vendor/, and pages reference no CDN origins.
+    bundle = client.get("/static/vendor/material-web.js")
+    assert bundle.status_code == 200
+    assert len(bundle.content) > 50_000
+    assert b"esm.sh" not in bundle.content
+    font = client.get("/static/vendor/material-symbols-outlined.woff2")
+    assert font.status_code == 200
+    assert font.content[:4] == b"wOF2"
+    page = client.get("/login")
+    assert "esm.sh" not in page.text
+    assert "fonts.googleapis.com" not in page.text
+    assert "fonts.gstatic.com" not in page.text
