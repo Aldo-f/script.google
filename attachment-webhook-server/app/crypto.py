@@ -4,7 +4,8 @@ Ciphertexts are stored with a fixed v1 envelope::
 
     b"GLEANER-v1:" + <Fernet token>
 
-The HKDF info is bound to both the tenant hash and the fixed key version.
+The HKDF info is bound to either a tenant hash or a purpose label
+(e.g. ``notification-outbox``), plus the fixed key version.
 """
 import base64
 import hashlib

@@ -69,7 +69,9 @@ key = HKDF-SHA256(
 ciphertext = "GLEANER-v1:" + Fernet(key).encrypt(plaintext)
 ```
 
-The version is fixed; there is no rotation machinery or legacy-data migration.
+The version is fixed; there is no rotation machinery and no legacy-data
+migration, with one exception: the legacy plaintext notification outbox
+described below is migrated to its encrypted form on first load.
 The server decrypts archive payloads in memory; no plaintext attachment or
 archive metadata is written to the PVC. The notification outbox
 (`notification-outbox.json.enc`, purpose-bound HKDF info

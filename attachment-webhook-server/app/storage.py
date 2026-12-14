@@ -506,19 +506,51 @@ def _parse_outbox(data: bytes) -> list[dict]:
     return [e for e in entries if isinstance(e, dict) and e.get("tenant") and e.get("download_id")]
 
 
+def _quarantine_outbox(path: Path) -> Path:
+    """Move an unreadable outbox aside instead of overwriting it.
+
+    The queued notifications stay recoverable by hand (fix the key/salt or
+    inspect the file) while a fresh outbox can start; silently returning
+    an empty queue would let the next write destroy every queued entry.
+    """
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+    dest = path.with_name(f"{path.name}.unreadable-{stamp}-{os.getpid()}")
+    counter = 1
+    while dest.exists():
+        dest = path.with_name(f"{path.name}.unreadable-{stamp}-{os.getpid()}-{counter}")
+        counter += 1
+    os.replace(path, dest)
+    print(f"[OUTBOX ERROR] unreadable outbox quarantined as {dest.name}; "
+          "queued notifications in it need manual recovery")
+    return dest
+
+
 def _load_outbox() -> list[dict]:
     """Load entries (caller must hold _outbox_guard). Migrates legacy plaintext."""
     path = _outbox_path()
+    legacy = _legacy_outbox_path()
     if path.exists():
         try:
-            return _parse_outbox(decrypt_bytes_for_purpose(path.read_bytes(), _OUTBOX_PURPOSE))
+            entries = _parse_outbox(
+                decrypt_bytes_for_purpose(path.read_bytes(), _OUTBOX_PURPOSE)
+            )
         except (ValueError, UnicodeDecodeError):
-            return []
-    legacy = _legacy_outbox_path()
+            _quarantine_outbox(path)
+            # Fall through: a legacy plaintext file, if present, may still
+            # hold the queue and can be migrated below.
+        else:
+            # Crash-safe migration cleanup: if a previous migration wrote
+            # the encrypted file but died before removing the plaintext
+            # one, the encrypted copy is authoritative — drop the legacy
+            # file so subjects do not stay readable on disk.
+            if legacy.exists():
+                legacy.unlink()
+            return entries
     if legacy.exists():
         try:
             entries = _parse_outbox(legacy.read_bytes())
         except (ValueError, UnicodeDecodeError):
+            _quarantine_outbox(legacy)
             return []
         # Encrypt in place and drop the plaintext file so download ids
         # (which contain email subjects) do not stay readable on disk.

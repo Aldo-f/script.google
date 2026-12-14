@@ -265,3 +265,39 @@ def test_legacy_plaintext_outbox_is_migrated_and_removed(storage, tmp_path):
     assert not legacy.exists()
     enc = (tmp_path / "notification-outbox.json.enc").read_bytes()
     assert b"Secret Subject" not in enc
+
+
+def test_legacy_outbox_removed_when_encrypted_already_exists(storage, tmp_path):
+    """Crash after writing .enc but before unlinking plaintext: the next
+    successful encrypted load must clean up the legacy file."""
+    import json as _json
+
+    tenant = storage.tenant_hash("alice@example.com")
+    storage.enqueue_notification(tenant, "item-1")
+    legacy = tmp_path / "notification-outbox.json"
+    legacy.write_text(_json.dumps({"pending": [{
+        "tenant": tenant, "download_id": "2026-01-02 - Secret Subject - abc",
+    }]}))
+    pending = storage.pending_notifications()
+    assert [e["download_id"] for e in pending] == ["item-1"]
+    assert not legacy.exists()
+
+
+def test_unreadable_encrypted_outbox_is_quarantined_not_overwritten(storage, tmp_path):
+    tenant = storage.tenant_hash("alice@example.com")
+    enc = tmp_path / "notification-outbox.json.enc"
+    enc.write_bytes(b"GLEANER-v1:not-decryptable")
+    storage.enqueue_notification(tenant, "item-1")
+    quarantined = list(tmp_path.glob("notification-outbox.json.enc.unreadable-*"))
+    assert len(quarantined) == 1
+    assert quarantined[0].read_bytes() == b"GLEANER-v1:not-decryptable"
+    assert [e["download_id"] for e in storage.pending_notifications()] == ["item-1"]
+
+
+def test_unreadable_legacy_outbox_is_quarantined_not_deleted(storage, tmp_path):
+    legacy = tmp_path / "notification-outbox.json"
+    legacy.write_bytes(b"{not json")
+    assert storage.pending_notifications() == []
+    quarantined = list(tmp_path.glob("notification-outbox.json.unreadable-*"))
+    assert len(quarantined) == 1
+    assert quarantined[0].read_bytes() == b"{not json"

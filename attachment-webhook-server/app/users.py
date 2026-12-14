@@ -165,7 +165,10 @@ class UserStore:
             def mutate() -> None:
                 self._tokens.pop(entry["token_sha256"], None)
                 entry["token_sha256"] = new_hash
-                self._tokens[new_hash] = user_id
+                # Canonical stored id, not the caller's spelling: a
+                # case-variant rotation of a grandfathered mixed-case
+                # record must keep the same tenant hash/archives.
+                self._tokens[new_hash] = entry["user_id"]
 
             self._commit(mutate)
             return raw

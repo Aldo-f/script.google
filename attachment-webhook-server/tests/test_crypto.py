@@ -88,3 +88,19 @@ def test_decode_master_key_is_strict(crypto):
                 "ab" * 16 + "**"):
         with pytest.raises(RuntimeError):
             crypto.decode_master_key(bad)
+
+
+def test_purpose_bound_helpers_roundtrip_and_isolation(crypto):
+    data = b"outbox payload"
+    enc = crypto.encrypt_bytes_for_purpose(data, "notification-outbox")
+    assert enc.startswith(b"GLEANER-v1:")
+    assert crypto.decrypt_bytes_for_purpose(enc, "notification-outbox") == data
+    # A different purpose label derives a different key.
+    with pytest.raises(ValueError):
+        crypto.decrypt_bytes_for_purpose(enc, "other-purpose")
+    # Purpose ciphertext is not tenant ciphertext, and vice versa.
+    with pytest.raises(ValueError):
+        crypto.decrypt_bytes(enc, "alice@example.com")
+    tenant_enc = crypto.encrypt_bytes(data, "alice@example.com")
+    with pytest.raises(ValueError):
+        crypto.decrypt_bytes_for_purpose(tenant_enc, "notification-outbox")

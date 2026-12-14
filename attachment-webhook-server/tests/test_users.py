@@ -164,3 +164,22 @@ def test_grandfathered_mixed_case_id_blocks_case_variant_duplicate(store, tmp_pa
     with pytest.raises(ValueError):
         store.add_user("alice@example.com")
     assert len(store._users) == 1
+
+
+def test_case_variant_rotation_keeps_canonical_tenant(store, tmp_path):
+    """Rotating grandfathered "Alice@Example.com" via the lowercase
+    spelling must map the new token to the stored id, so the tenant
+    hash (and existing archives) do not change."""
+    import app.users as users_mod
+    from app.crypto import tenant_hash
+
+    (tmp_path / "users.json").write_text(json.dumps({"users": [{
+        "user_id": "Alice@Example.com",
+        "token_sha256": users_mod.token_hash("legacy-token"),
+        "created": 1, "revoked": False, "revoked_downloads": [],
+    }]}))
+    store.load()
+    new_token = store.rotate_token("alice@example.com")
+    assert store.user_id_for_token(new_token) == "Alice@Example.com"
+    assert tenant_hash(store.user_id_for_token(new_token)) == tenant_hash("Alice@Example.com")
+    assert store.user_id_for_token("legacy-token") is None
