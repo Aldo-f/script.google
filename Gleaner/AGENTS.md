@@ -112,3 +112,17 @@ Gleaner/
   downloads. OAuth publishing needs paid CASA -> stays Testing, UI warns
   before 7-day token expiry.
 - Backup: scripts/backup_storage.py (ciphertext + hash manifest, tombstones).
+
+## 2026-12-16 production beta (v3.2.0, image v17)
+- Route A closed beta -> B self-hosted, AGPL-3.0. Anonymous `/` = landing
+  (nl/en, before/after, FAQ, waitlist encrypted), `/demo` pretend mailbox,
+  `/terms`, `/status`. Dashboard stays session-only at `/dashboard/`.
+- Support FAB on landing/login/dashboard -> POST /api/support -> mail to
+  SUPPORT_EMAIL (aldo@usful.be) + Telegram notice (ticket id only) when
+  TELEGRAM_BOT_TOKEN+TELEGRAM_CHAT_ID set. Audit/funnel: no content/PII.
+- Material Web vendored app/static/vendor (Apache-2.0), no CDN/trackers.
+- TENANT_QUOTA_GB default 20 enforced before sync.
+- Self-host: docs/SELF_HOSTING.md, .env.example, docker compose.
+  Beta playbook + invite + blog draft: docs/BETA.md.
+- gleaner.usful.be ingress+cert ready on Pi; waiting DNS CNAME at zxcs
+  + Google redirect URI. PUBLIC_BASE_URL stays duckdns until then.
