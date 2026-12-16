@@ -25,3 +25,12 @@ test('api requires authentication (401 when unauthenticated)', async ({ request 
   expect(res.status()).toBe(401);
   expect(await res.json()).toMatchObject({ detail: 'missing bearer token' });
 });
+test('mobile login and privacy at 360px', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/login');
+  await expect(page.locator('.google-btn')).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(overflow).toBeLessThanOrEqual(360);
+  await page.goto('/privacy');
+  await expect(page.getByText('Privacyverklaring Gleaner')).toBeVisible();
+});

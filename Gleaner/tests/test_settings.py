@@ -7,28 +7,25 @@ OTHER = "bob@example.com"
 
 def test_defaults(client):
     from app.settings_store import user_settings_store
-    assert user_settings_store.get(USER) == {
-        "min_age_days": 30, "min_attachment_mb": 10,
-    }
+    got = user_settings_store.get(USER)
+    assert got["min_age_days"] == 30 and got["min_attachment_mb"] == 10
+    assert got["sort_order"] == "oldest"
 
 
 def test_save_and_get(client):
     from app.settings_store import user_settings_store
-    assert user_settings_store.save(USER, 365, 25) == {
-        "min_age_days": 365, "min_attachment_mb": 25,
-    }
-    assert user_settings_store.get(USER) == {
-        "min_age_days": 365, "min_attachment_mb": 25,
-    }
+    saved = user_settings_store.save(USER, 365, 25)
+    assert saved["min_age_days"] == 365 and saved["min_attachment_mb"] == 25
+    got = user_settings_store.get(USER)
+    assert got["min_age_days"] == 365 and got["min_attachment_mb"] == 25
 
 
 def test_values_are_clamped(client):
     from app.settings_store import user_settings_store
     saved = user_settings_store.save(USER, -5, 999999)
-    assert saved == {"min_age_days": 1, "min_attachment_mb": 1024}
-    assert user_settings_store.save(USER, "abc", None) == {
-        "min_age_days": 30, "min_attachment_mb": 10,
-    }
+    assert saved["min_age_days"] == 1 and saved["min_attachment_mb"] == 1024
+    fallback = user_settings_store.save(USER, "abc", None)
+    assert fallback["min_age_days"] == 30 and fallback["min_attachment_mb"] == 10
 
 
 def test_per_user_isolation(client):

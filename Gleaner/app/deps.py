@@ -14,8 +14,11 @@ from .users import user_store
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
-def _sign(tenant: str, download_id: str, expires_at: int) -> str:
-    msg = f"{tenant}:{download_id}:{int(expires_at)}".encode()
+def _sign(tenant: str, download_id: str, expires_at: int, version: int = 0) -> str:
+    # version 0 keeps the pre-2026-12-16 signature format so links already
+    # present in mail keep working; rotation bumps the version.
+    msg = (f"{tenant}:{download_id}:{int(expires_at)}" if version == 0
+           else f"{tenant}:{download_id}:{int(expires_at)}:{int(version)}").encode()
     return hmac.new(settings.SIGNING_SECRET.encode(), msg, hashlib.sha256).hexdigest()[:32]
 
 
@@ -31,16 +34,18 @@ def _expiry(ttl_days: int | None = None) -> int | None:
     return int(time.time()) + days * 86400
 
 
-def sign_download(tenant: str, download_id: str, expires_at: int | None = None) -> str:
+def sign_download(tenant: str, download_id: str, expires_at: int | None = None,
+                  version: int = 0) -> str:
     if expires_at is None:
         expires_at = _expiry()
         if expires_at is None:
-            return _sign_legacy(tenant, download_id)
-    return _sign(tenant, download_id, expires_at)
+            return _sign_legacy(tenant, download_id) if version == 0 else _sign(
+                tenant, download_id, 0, version)
+    return _sign(tenant, download_id, expires_at, version)
 
 
 def verify_download(tenant: str, download_id: str, sig: str,
-                    expires_at: int | None = None) -> bool:
+                    expires_at: int | None = None, version: int = 0) -> bool:
     """Verify a signed download link.
 
     Links generated before expiry support existed have no ``exp`` and are
@@ -50,23 +55,29 @@ def verify_download(tenant: str, download_id: str, sig: str,
     if not sig:
         return False
     if expires_at is None:
+        if version:
+            return hmac.compare_digest(_sign(tenant, download_id, 0, version), sig)
         return hmac.compare_digest(_sign_legacy(tenant, download_id), sig)
     try:
         exp = int(expires_at)
     except (TypeError, ValueError):
         return False
-    if exp < int(time.time()):
+    if exp != 0 and exp < int(time.time()):
         return False
-    return hmac.compare_digest(_sign(tenant, download_id, exp), sig)
+    if exp == 0:
+        return hmac.compare_digest(_sign(tenant, download_id, 0, version), sig)
+    return hmac.compare_digest(_sign(tenant, download_id, exp, version), sig)
 
 
-def download_url(tenant: str, download_id: str) -> str:
+def download_url(tenant: str, download_id: str, version: int = 0) -> str:
     expires_at = _expiry()
-    sig = sign_download(tenant, download_id, expires_at)
+    sig = sign_download(tenant, download_id, expires_at, version)
     quoted = urllib.parse.quote(download_id, safe="")
     url = f"{settings.PUBLIC_BASE_URL}/download/{tenant}/{quoted}?sig={sig}"
     if expires_at is not None:
         url += f"&exp={expires_at}"
+    elif version:
+        url += "&exp=0"
     return url
 
 

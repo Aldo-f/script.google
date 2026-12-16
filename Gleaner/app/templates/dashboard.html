@@ -1,341 +1,337 @@
 <!DOCTYPE html>
 <html lang="nl">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Gleaner - Gmail Bijlagen</title>
-    <style>
-        * { box-sizing: border-box; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 20px; background: #f5f5f5; line-height: 1.5; }
-        .container { max-width: 1100px; margin: 0 auto; background: white; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); padding: 24px; }
-        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }
-        h1 { color: #1a1a2e; margin: 0; font-size: 1.75rem; }
-        .user-info { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-        .user-email { background: #e8f0fe; padding: 8px 16px; border-radius: 20px; font-size: 0.9rem; color: #1a73e8; }
-        .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; border: none; border-radius: 6px; font-size: 0.9rem; font-weight: 500; cursor: pointer; text-decoration: none; transition: all 0.2s; }
-        .btn-primary { background: #1a73e8; color: white; }
-        .btn-primary:hover { background: #1557b0; }
-        .btn-secondary { background: #f1f3f4; color: #3c4043; }
-        .btn-secondary:hover { background: #e8eaed; }
-        .btn-danger { background: #ea4335; color: white; }
-        .btn-danger:hover { background: #d93025; }
-
-        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 24px; }
-        .stat-card { background: #f8f9fa; padding: 20px; border-radius: 8px; border-left: 4px solid #1a73e8; }
-        .stat-card h3 { margin: 0 0 8px; font-size: 0.85rem; color: #5f6368; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; }
-        .stat-card p { margin: 0; font-size: 1.75rem; font-weight: 600; color: #202124; }
-
-        .upload-form { background: #f8f9fa; border: 2px dashed #dadce0; border-radius: 8px; padding: 32px; margin-bottom: 24px; text-align: center; transition: border-color 0.2s; }
-        .upload-form:hover, .upload-form.drag-over { border-color: #1a73e8; background: #e8f0fe; }
-        .upload-form input[type="file"] { display: none; }
-        .upload-label { display: inline-block; cursor: pointer; }
-        .upload-icon { font-size: 2.5rem; margin-bottom: 12px; display: block; }
-        .upload-text { font-size: 1.1rem; color: #3c4043; }
-        .upload-hint { font-size: 0.85rem; color: #5f6368; margin-top: 8px; }
-
-        table { width: 100%; border-collapse: collapse; }
-        th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid #e8eaed; }
-        th { background: #f8f9fa; font-weight: 600; color: #5f6368; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px; }
-        tr:hover { background: #f8f9fa; }
-        .subject { max-width: 350px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: #202124; }
-        .sender { color: #3c4043; font-size: 0.9rem; }
-        .date { color: #5f6368; font-size: 0.85rem; white-space: nowrap; }
-        .attachments { text-align: center; color: #1a73e8; font-weight: 500; }
-        .size { color: #5f6368; font-size: 0.85rem; white-space: nowrap; }
-        .actions { white-space: nowrap; }
-        .empty { text-align: center; color: #9aa0a6; padding: 48px 24px; font-size: 1rem; }
-        .empty-icon { font-size: 3rem; margin-bottom: 16px; display: block; opacity: 0.5; }
-
-        .token-section { background: #f8f9fa; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
-        .token-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
-        .token-header h2 { margin: 0; font-size: 1.1rem; color: #1a1a2e; }
-        .token-hint { color: #5f6368; font-size: 0.85rem; margin: 8px 0 0; }
-        .token-result { margin-top: 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px; background: white; border: 1px solid #dadce0; border-radius: 6px; }
-        .token-result code { flex: 1; min-width: 200px; font-size: 0.85rem; word-break: break-all; color: #1a1a2e; padding: 8px; background: #f1f3f4; border-radius: 4px; }
-        .token-error { color: #d93025; margin-top: 12px; font-size: 0.85rem; }
-
-        .gmail-section { background: #e8f0fe; border: 1px solid #c6dafc; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
-        .gmail-section h2 { margin: 0 0 8px; font-size: 1.1rem; color: #1a1a2e; }
-        .gmail-hint { color: #5f6368; font-size: 0.85rem; margin: 0 0 16px; }
-        .preset-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
-        .preset { padding: 6px 12px; border: 1px solid #dadce0; border-radius: 16px; background: white; cursor: pointer; font-size: 0.85rem; color: #3c4043; }
-        .preset.active, .preset:hover { background: #1a73e8; color: white; border-color: #1a73e8; }
-        .field-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
-        .field { display: flex; flex-direction: column; gap: 4px; }
-        .field label { font-size: 0.8rem; color: #5f6368; font-weight: 500; }
-        .field input { padding: 8px 10px; border: 1px solid #dadce0; border-radius: 6px; width: 120px; font-size: 0.95rem; }
-        .sync-result { margin-top: 16px; padding: 12px; background: white; border-radius: 6px; font-size: 0.9rem; display: none; }
-        .reauth-banner { background: #fef7e0; border: 1px solid #fdd663; border-radius: 8px; padding: 16px; margin-bottom: 24px; color: #3c4043; }
-
-        @media (max-width: 768px) {
-            .container { padding: 16px; margin: 12px; }
-            th, td { padding: 10px 12px; font-size: 0.9rem; }
-            .subject { max-width: 200px; }
-            .stats { grid-template-columns: repeat(2, 1fr); }
-            header { flex-direction: column; align-items: flex-start; }
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gleaner — Gmail Bijlagen</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;margin:0;background:#f5f5f5;color:#202124;line-height:1.5;padding-bottom:76px}
+.container{max-width:1100px;margin:0 auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+h1{font-size:1.4rem;margin:0}.version{color:#5f6368;font-size:.8rem}
+.user-email{background:#e8f0fe;padding:8px 14px;border-radius:20px;font-size:.9rem;color:#1a73e8;word-break:break-all}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:10px 18px;border:none;border-radius:8px;font-size:.95rem;font-weight:500;cursor:pointer;text-decoration:none;background:#f1f3f4;color:#3c4043}
+.btn-primary{background:#1a73e8;color:#fff}.btn-danger{background:#ea4335;color:#fff}.btn:disabled{opacity:.55}
+.btn:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #1a73e8;outline-offset:2px}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:16px}
+.stat-card{background:#fff;padding:16px;border-radius:10px;border-left:4px solid #1a73e8}
+.stat-card h3{margin:0 0 4px;font-size:.8rem;color:#5f6368;text-transform:uppercase}
+.stat-card p{margin:0;font-size:1.4rem;font-weight:600}
+.card{background:#fff;border-radius:10px;padding:16px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.banner{background:#fef7e0;border:1px solid #fdd663;border-radius:10px;padding:14px;margin-bottom:16px}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+.field label{font-size:.85rem;color:#5f6368;font-weight:500}
+.field input,.field select{min-height:44px;padding:10px;border:1px solid #dadce0;border-radius:8px;font-size:1rem;width:100%}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.chip{min-height:44px;padding:8px 14px;border:1px solid #dadce0;border-radius:22px;background:#fff;cursor:pointer;font-size:.9rem}
+.chip.active{background:#1a73e8;color:#fff;border-color:#1a73e8}
+.item{border:1px solid #e8eaed;border-radius:10px;padding:14px;margin-bottom:12px;background:#fff}
+.item h3{margin:0 0 4px;font-size:1rem;word-break:break-word}
+.meta{color:#5f6368;font-size:.88rem;word-break:break-word}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.actions .btn{min-height:44px;padding:8px 14px;font-size:.9rem}
+.empty{text-align:center;color:#5f6368;padding:40px 16px}
+nav.bottom{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #dadce0;display:flex;z-index:20}
+nav.bottom button{flex:1;min-height:60px;background:none;border:none;font-size:.95rem;cursor:pointer;color:#3c4043}
+nav.bottom button.active{color:#1a73e8;font-weight:700;border-top:3px solid #1a73e8}
+section.panel{display:none}section.panel.active{display:block}
+.histogram{display:flex;align-items:flex-end;gap:2px;height:72px;margin:12px 0;overflow-x:auto}
+.histogram button{flex:1;min-width:14px;background:#1a73e8;border:none;border-radius:3px 3px 0 0;cursor:pointer;padding:0}
+input[type=range]{width:100%;min-height:44px}
+progress{width:100%;height:22px}
+dialog{border:none;border-radius:12px;max-width:min(680px,94vw);width:100%;padding:20px}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+pre{white-space:pre-wrap;word-break:break-word;background:#f8f9fa;padding:12px;border-radius:8px;max-height:50vh;overflow:auto}
+@media(min-width:760px){.stats{grid-template-columns:repeat(4,1fr)}body{padding-bottom:24px}nav.bottom{position:static;border:1px solid #dadce0;border-radius:10px;margin-bottom:16px}}
+@media(prefers-color-scheme:dark){body{background:#17181a;color:#e8eaed}.card,.item,.stat-card,nav.bottom{background:#232428}.meta,.version{color:#bdc1c6}.field input,.field select,.chip{background:#2c2d31;color:#e8eaed;border-color:#444}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>Gleaner - Gmail Bijlagen</h1>
-            <div class="user-info">
-                <span class="user-email">{{ user_email }}</span>
-                <a href="/logout" class="btn btn-secondary">Uitloggen</a>
-            </div>
-        </header>
+<div class="container">
+<header>
+  <div><h1>Gleaner — Gmail Bijlagen</h1><div class="version">Versie {{ version }} · build {{ build }}</div></div>
+  <div class="row"><span class="user-email">{{ user_email }}</span><a href="/logout" class="btn">Uitloggen</a></div>
+</header>
 
-        {% if not has_google_token %}
-        <div class="reauth-banner">
-            <strong>Gmail is nog niet verbonden.</strong> Log uit en opnieuw in met Google om Gleaner toegang te geven tot je e-mails.
-        </div>
-        {% endif %}
+{% if not has_google_token %}
+<div class="banner"><strong>Gmail is nog niet verbonden.</strong> Log uit en opnieuw in met Google om toegang te geven.</div>
+{% elif token_age_days is not none and token_age_days > 5 %}
+<div class="banner"><strong>Gmail-toegang verloopt binnenkort</strong> (Testing-modus: tokens vervallen na 7 dagen, nu {{ "%.1f"|format(token_age_days) }} dagen oud). Log opnieuw in met Google om te verlengen.</div>
+{% endif %}
 
-        <section class="gmail-section" id="gmailSection">
-            <h2>Gmail-synchronisatie</h2>
-            <p class="gmail-hint">Zoek e-mails met bijlagen die minimaal zo oud zijn als de gekozen drempel. De originele mail gaat naar de prullenbak en wordt vervangen door een kopie zonder bijlagen, met een downloadlink.</p>
-            <div class="preset-row" id="agePresets">
-                <button type="button" class="preset" data-days="30">30 dagen</button>
-                <button type="button" class="preset" data-days="60">60 dagen</button>
-                <button type="button" class="preset" data-days="35">5 weken</button>
-                <button type="button" class="preset" data-days="365">1 jaar</button>
-                <button type="button" class="preset" data-days="730">2 jaar</button>
-            </div>
-            <div class="field-row">
-                <div class="field">
-                    <label for="minAgeDays">Minimaal X dagen oud</label>
-                    <input type="number" id="minAgeDays" min="1" max="3650" value="{{ min_age_days }}">
-                </div>
-                <div class="field">
-                    <label for="minAttachmentMb">Minimale bijlagegrootte (MB)</label>
-                    <input type="number" id="minAttachmentMb" min="1" max="1024" value="{{ min_attachment_mb }}">
-                </div>
-                <button type="button" class="btn btn-primary" id="syncBtn" onclick="saveAndSync()">Nu synchroniseren</button>
-            </div>
-            <div id="syncResult" class="sync-result"></div>
-        </section>
+<nav class="bottom" aria-label="Hoofdmenu">
+  <button type="button" data-panel="bijlagen" class="active">Bijlagen</button>
+  <button type="button" data-panel="sync">Sync</button>
+  <button type="button" data-panel="instellingen">Instellingen</button>
+</nav>
 
-        <section class="upload-form" id="uploadForm">
-            <form id="uploadFormElement" enctype="multipart/form-data">
-                <span class="upload-icon">📎</span>
-                <span class="upload-text">Sleep een .eml bestand hierheen of klik om te selecteren</span>
-                <p class="upload-hint">Maximaal 25 MB · Alleen .eml bestanden</p>
-                <input type="file" id="emlFile" name="eml" accept=".eml,message/rfc822" hidden>
-            </form>
-        </section>
-
-        <div class="stats">
-            <div class="stat-card">
-                <h3>Totaal downloads</h3>
-                <p>{{ total_count }}</p>
-            </div>
-            <div class="stat-card">
-                <h3>Totale grootte</h3>
-                <p>{{ "%.2f"|format(total_size_mb) }} MB</p>
-            </div>
-            <div class="stat-card">
-                <h3>Totaal bijlagen</h3>
-                <p>{{ total_attachments }}</p>
-            </div>
-        </div>
-
-        <section class="token-section" id="tokenSection">
-            <div class="token-header">
-                <h2>Apps Script API-token</h2>
-                <button class="btn btn-secondary" id="generateTokenBtn" onclick="generateToken()">Token genereren</button>
-            </div>
-            <p class="token-hint">Gebruik dit token in je Apps Script-project (Script Properties → WEBHOOK_TOKEN). Het token wordt maar één keer getoond en vervangt een eventueel ouder token.</p>
-            <div id="tokenResult" class="token-result" style="display:none;">
-                <code id="tokenValue"></code>
-                <button class="btn btn-primary" onclick="copyToken()">Kopiëren</button>
-            </div>
-        </section>
-
-        {% if items %}
-        <table>
-            <thead>
-                <tr>
-                    <th>Datum</th>
-                    <th>Onderwerp</th>
-                    <th>Afzender</th>
-                    <th>Bijlagen</th>
-                    <th>Grootte</th>
-                    <th>Actie</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in items %}
-                <tr>
-                    <td class="date">{{ item.createdAt[:19].replace('T', ' ') }}</td>
-                    <td class="subject" title="{{ item.subject }}">{{ item.subject }}</td>
-                    <td class="sender">{{ item.sender }}</td>
-                    <td class="attachments">{{ item.attachmentCount }}</td>
-                    <td class="size">{{ "%.2f"|format(item.zipSize / 1024 / 1024) }} MB</td>
-                    <td class="actions"><a href="{{ item.downloadUrl }}" class="btn btn-primary">Downloaden</a></td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% else %}
-        <div class="empty">
-            <span class="empty-icon">📭</span>
-            Nog geen downloads. De webhook maakt entries aan bij ontvangst van bijlagen.
-        </div>
-        {% endif %}
+<section class="panel active" id="panel-bijlagen">
+  <div class="stats">
+    <div class="stat-card"><h3>Mails</h3><p id="statMails">{{ total_count }}</p></div>
+    <div class="stat-card"><h3>Bijlagen</h3><p>{{ total_attachments }}</p></div>
+    <div class="stat-card"><h3>Gearchiveerd</h3><p>{{ "%.2f"|format(total_size_mb) }} MB</p></div>
+    <div class="stat-card"><h3>Gmail-mails</h3><p id="statGmail">—</p></div>
+  </div>
+  <div class="card">
+    <div class="field"><label for="search">Zoeken op onderwerp, afzender of bestandsnaam</label>
+      <input id="search" type="search" placeholder="Zoek…"></div>
+    <div class="row">
+      <div class="field" style="flex:1"><label for="typeFilter">Type</label>
+        <select id="typeFilter"><option value="">Alle</option><option value="image">Afbeeldingen</option><option value="pdf">PDF</option><option value="video">Video</option><option value="document">Documenten</option><option value="other">Overig</option></select></div>
+      <div class="field" style="flex:1"><label for="sortLib">Sorteren</label>
+        <select id="sortLib"><option value="size">Grootste eerst</option><option value="date">Datum</option><option value="name">Naam</option></select></div>
     </div>
+    <div class="row">
+      <button class="btn" id="bulkRevoke" type="button">Links intrekken (selectie)</button>
+      <button class="btn btn-danger" id="bulkDelete" type="button">Verwijderen (selectie)</button>
+    </div>
+    <p class="meta" id="orphanNote"></p>
+  </div>
+  <div id="library"><div class="empty">Bijlagen laden…</div></div>
+</section>
 
-    <script>
-        // Simple drag & drop for .eml upload
-        const form = document.getElementById('uploadForm');
-        const input = document.getElementById('emlFile');
-        const formEl = document.getElementById('uploadFormElement');
+<section class="panel" id="panel-sync">
+  <div class="card">
+    <h2>Gmail-synchronisatie — opruimen</h2>
+    <p class="meta">Beschermde mail (ster/important) wordt nooit aangeraakt. Eerst voorbeeld, dan pas verwerken. De samenvatting gaat alleen naar jou; er wordt niets opnieuw verstuurd naar oorspronkelijke ontvangers.</p>
+    <div class="row" id="presets">
+      <button type="button" class="chip" data-preset="all">Alles</button>
+      <button type="button" class="chip" data-preset="5y">Ouder dan 5 jaar</button>
+      <button type="button" class="chip" data-preset="2y">Ouder dan 2 jaar</button>
+      <button type="button" class="chip" data-preset="lastyear">Vorig jaar</button>
+    </div>
+    <div class="field"><label for="rangeFrom">Datumslider — oudste kandidaat</label>
+      <input type="range" id="rangeFrom" min="0" max="100" value="0" aria-valuetext=""></div>
+    <div class="field"><label for="rangeTo">Datumslider — recentste kandidaat</label>
+      <input type="range" id="rangeTo" min="0" max="100" value="100" aria-valuetext=""></div>
+    <div class="histogram" id="histogram" aria-label="Histogram per maand"></div>
+    <div class="row">
+      <div class="field" style="flex:1"><label for="dateFrom">Vanaf</label><input type="date" id="dateFrom"></div>
+      <div class="field" style="flex:1"><label for="dateTo">Tot</label><input type="date" id="dateTo"></div>
+    </div>
+    <p id="estimate" aria-live="polite">Kandidaten laden…</p>
+    <div class="field"><label for="goalGb">Ruimiedoel: maak x GB vrij (0 = uit)</label>
+      <input type="number" id="goalGb" min="0" step="0.5" value="0"></div>
+    <div class="field"><label for="sortOrder">Verwerkingsvolgorde</label>
+      <select id="sortOrder">
+        <option value="oldest" {% if sort_order=='oldest' %}selected{% endif %}>Oudste eerst</option>
+        <option value="largest" {% if sort_order=='largest' %}selected{% endif %}>Grootste eerst</option>
+        <option value="newest" {% if sort_order=='newest' %}selected{% endif %}>Recentste eerst</option>
+      </select></div>
+    <div class="row">
+      <button class="btn" id="dryBtn" type="button">Voorbeeld (dry-run)</button>
+      <button class="btn btn-primary" id="syncBtn" type="button">Nu synchroniseren</button>
+      <button class="btn btn-danger" id="cancelBtn" type="button" disabled>Annuleren</button>
+    </div>
+    <progress id="syncProgress" value="0" max="100" hidden></progress>
+    <div id="syncResult" aria-live="polite" style="margin-top:12px"></div>
+    <div id="dryList"></div>
+    <h3>Per afzender</h3><div id="senderGroups" class="meta"></div>
+  </div>
+  <div class="card">
+    <h2>Retroactief herstel</h2>
+    <p class="meta">Herstelt eerder opgekuiste kopieën met verkeerde datum of duplicaten. Foute kopieën gaan naar de prullenbak, nooit definitief weg.</p>
+    <div class="row"><button class="btn" id="retroDry" type="button">Inventaris (droog)</button>
+    <button class="btn btn-primary" id="retroRun" type="button">Herstellen</button></div>
+    <div id="retroResult" aria-live="polite"></div>
+  </div>
+</section>
 
-        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
-            form.addEventListener(eventName, preventDefaults, false);
-        });
-        function preventDefaults(e) { e.preventDefault(); e.stopPropagation(); }
+<section class="panel" id="panel-instellingen">
+  <div class="card">
+    <h2>Instellingen</h2>
+    <div class="row" id="agePresets">
+      <button type="button" class="chip" data-days="30">30 dagen</button>
+      <button type="button" class="chip" data-days="60">60 dagen</button>
+      <button type="button" class="chip" data-days="35">5 weken</button>
+      <button type="button" class="chip" data-days="365">1 jaar</button>
+      <button type="button" class="chip" data-days="730">2 jaar</button>
+    </div>
+    <div class="field"><label for="minAgeDays">Minimaal X dagen oud</label>
+      <input type="number" id="minAgeDays" min="1" max="3650" value="{{ min_age_days }}"></div>
+    <div class="field"><label for="minAttachmentMb">Minimale bijlagegrootte (MB)</label>
+      <input type="number" id="minAttachmentMb" min="1" max="1024" value="{{ min_attachment_mb }}"></div>
+    <div class="field"><label for="excludeLabels">Uitsluiten: labels (komma-gescheiden)</label>
+      <input id="excludeLabels" value="{{ exclude_labels }}"></div>
+    <div class="field"><label for="excludeSenders">Uitsluiten: afzenders (komma-gescheiden)</label>
+      <input id="excludeSenders" value="{{ exclude_senders }}"></div>
+    <button class="btn btn-primary" id="saveSettings" type="button">Opslaan</button>
+    <p id="settingsResult" aria-live="polite"></p>
+  </div>
+  <div class="card">
+    <h2>.eml uploaden</h2>
+    <input type="file" id="emlFile" accept=".eml,message/rfc822">
+    <p class="meta">Maximaal 25 MB.</p>
+  </div>
+  <div class="card">
+    <h2>Apps Script API-token</h2>
+    <button class="btn" id="generateTokenBtn" type="button">Token genereren</button>
+    <div id="tokenResult" hidden><code id="tokenValue"></code>
+      <button class="btn btn-primary" id="copyToken" type="button">Kopiëren</button></div>
+  </div>
+  <div class="card">
+    <h2>Privacy en account</h2>
+    <div class="row">
+      <a class="btn" href="/privacy">Privacyverklaring</a>
+      <a class="btn" href="/api/export">Exporteer mijn gegevens</a>
+      <button class="btn" id="revokeConsent" type="button">Gmail-toegang intrekken</button>
+      <button class="btn btn-danger" id="deleteAccount" type="button">Account verwijderen</button>
+    </div>
+  </div>
+</section>
+</div>
 
-        ['dragenter', 'dragover'].forEach(eventName => {
-            form.addEventListener(eventName, () => form.classList.add('drag-over'), false);
-        });
-        ['dragleave', 'drop'].forEach(eventName => {
-            form.addEventListener(eventName, () => form.classList.remove('drag-over'), false);
-        });
+<dialog id="detailDialog"><div id="detailBody"></div>
+  <button class="btn" onclick="document.getElementById('detailDialog').close()">Sluiten</button>
+</dialog>
 
-        form.addEventListener('drop', handleDrop, false);
-        form.addEventListener('click', () => input.click());
+<script>
+const $=id=>document.getElementById(id);
+const fmtMB=b=>(b/1024/1024).toFixed(2)+' MB';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.querySelectorAll('nav.bottom button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav.bottom button').forEach(x=>x.classList.toggle('active',x===b));
+  document.querySelectorAll('section.panel').forEach(p=>p.classList.toggle('active',p.id==='panel-'+b.dataset.panel));
+});
+async function api(path,opts={}){const r=await fetch(path,opts);const t=await r.text();let j={};try{j=JSON.parse(t)}catch(e){}if(!r.ok)throw new Error(j.detail||('HTTP '+r.status));return j}
+let libraryItems=[];
+async function loadLibrary(){
+  const q=encodeURIComponent($('search').value),type=$('typeFilter').value,sort=$('sortLib').value;
+  try{
+    const data=await api(`/api/library?q=${q}&type=${type}&sort=${sort}`);
+    libraryItems=data.items;
+    $('statMails').textContent=data.totals.mails;
+    $('orphanNote').textContent=data.orphans.length?('Te controleren (zonder metadata): '+data.orphans.join(', ')):'';
+    $('library').innerHTML=data.items.length?data.items.map(item=>`
+      <article class="item">
+        <label><input type="checkbox" class="sel" value="${esc(item.download_id)}"> Selecteer</label>
+        <h3>${esc(item.subject)}</h3>
+        <div class="meta">${esc((item.date||'').slice(0,10))} · ${esc(item.sender)}<br>
+        ${item.attachment_count} bijlage(n) · ${fmtMB(item.total_bytes)} · status ${esc(item.status)} · link ${esc(item.link_status)}${item.login_required?' · login verplicht':''} · ${item.downloads} downloads
+        ${item.thread_count>1?`<br>Thread: ${item.thread_count} opgekuiste mails in dit gesprek`:''}</div>
+        <div class="meta">${item.attachments.map(a=>esc(a.filename)).join('<br>')}</div>
+        <div class="actions">
+          <a class="btn btn-primary" href="/api/library/${encodeURIComponent(item.download_id)}/zip">Download zip</a>
+          ${item.gmail_url?`<a class="btn" href="${esc(item.gmail_url)}" target="_blank" rel="noopener">Open oorspronkelijke mail</a>`:''}
+          <button class="btn" onclick="showMail('${esc(item.download_id)}')">Mail bekijken</button>
+          <button class="btn" onclick="copyLink('${esc(item.download_url)}')">Kopieer link</button>
+          <button class="btn" onclick="act('${esc(item.download_id)}','rotate-link')">Link roteren</button>
+          <button class="btn" onclick="act('${esc(item.download_id)}','revoke')">Link intrekken</button>
+          <button class="btn" onclick="loginReq('${esc(item.download_id)}',${item.login_required?'false':'true'})">${item.login_required?'Login niet verplicht':'Login verplicht'}</button>
+          <button class="btn" onclick="act('${esc(item.download_id)}','undo')">Herstellen</button>
+          <button class="btn btn-danger" onclick="delItem('${esc(item.download_id)}')">Verwijderen</button>
+        </div>
+      </article>`).join(''):'<div class="empty">Nog geen bijlagen. Ga naar Sync om op te ruimen.</div>';
+  }catch(e){$('library').innerHTML='<div class="empty">Fout: '+esc(e.message)+' <button class="btn" onclick="loadLibrary()">Opnieuw</button></div>'}
+}
+async function showMail(id){
+  try{const m=await api('/api/library/'+encodeURIComponent(id)+'/mail');
+    $('detailBody').innerHTML=`<h2>${esc(m.subject)}</h2><p class="meta">${esc(m.from)} → ${esc(m.to)}<br>${esc(m.date)}</p><pre>${esc(m.body_text)}</pre>`;
+    $('detailDialog').showModal();
+  }catch(e){alert(e.message)}
+}
+function copyLink(url){navigator.clipboard.writeText(url).then(()=>alert('Link gekopieerd'))}
+async function act(id,action){if(!confirm('Doorgaan?'))return;try{await api(`/api/library/${encodeURIComponent(id)}/${action}`,{method:'POST'});loadLibrary()}catch(e){alert(e.message)}}
+async function loginReq(id,enabled){try{await api(`/api/library/${encodeURIComponent(id)}/login-required?enabled=${enabled}`,{method:'POST'});loadLibrary()}catch(e){alert(e.message)}}
+async function delItem(id){if(!confirm('Definitief verwijderen? De link in de mail werkt dan niet meer.'))return;try{await api('/api/library/'+encodeURIComponent(id),{method:'DELETE'});loadLibrary()}catch(e){alert(e.message)}}
+async function bulk(action){const ids=[...document.querySelectorAll('.sel:checked')].map(x=>x.value);if(!ids.length)return alert('Niets geselecteerd');if(!confirm(ids.length+' item(s) '+action+'?'))return;
+  try{await api('/api/library/bulk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({download_ids:ids,action})});loadLibrary()}catch(e){alert(e.message)}}
+$('bulkDelete').onclick=()=>bulk('delete');$('bulkRevoke').onclick=()=>bulk('revoke');
+['search','typeFilter','sortLib'].forEach(id=>$(id).addEventListener('input',loadLibrary));
 
-        function handleDrop(e) {
-            const dt = e.dataTransfer;
-            const files = dt.files;
-            if (files.length) handleFiles(files);
+let candidates=null,currentJob=null;
+function dateVal(id){return $(id).value?$(id).value.replaceAll('-','/'):''}
+async function loadCandidates(){
+  try{
+    candidates=await api(`/api/gmail/candidates?date_from=${dateVal('dateFrom')}&date_to=${dateVal('dateTo')}`);
+    $('statGmail').textContent=candidates.profile?.messages_total??'—';
+    const oldest=candidates.oldest?new Date(candidates.oldest).toLocaleDateString('nl-BE'):'—';
+    const newest=candidates.newest?new Date(candidates.newest).toLocaleDateString('nl-BE'):'—';
+    $('estimate').textContent=`≈ ${candidates.count} mails · ≈ ${(candidates.total_bytes/1024/1024/1024).toFixed(2)} GB vrij te maken · ${oldest} – ${newest}`;
+    const max=Math.max(1,...candidates.histogram.map(h=>h.count));
+    $('histogram').innerHTML=candidates.histogram.map(h=>`<button type="button" title="${h.period}: ${h.count}" style="height:${Math.max(8,h.count/max*72)}px" onclick="setMonth('${h.period}')"></button>`).join('');
+    $('senderGroups').innerHTML=candidates.senders.map(s=>`${esc(s.from)}: ${s.count} mails, ${fmtMB(s.bytes)}`).join('<br>');
+    if(candidates.oldest){$('rangeFrom').dataset.ts=candidates.oldest;$('rangeTo').dataset.ts=candidates.newest}
+  }catch(e){$('estimate').textContent='Fout: '+e.message}
+}
+function setMonth(period){const[y,m]=period.split('-');$('dateFrom').value=`${y}-${m}-01`;const end=new Date(y,m,0);$('dateTo').value=end.toISOString().slice(0,10);loadCandidates()}
+function sliderDates(){
+  if(!candidates?.oldest)return;
+  const span=candidates.newest-candidates.oldest;
+  const from=new Date(candidates.oldest+span*$('rangeFrom').value/100);
+  const to=new Date(candidates.oldest+span*$('rangeTo').value/100);
+  $('dateFrom').value=from.toISOString().slice(0,10);$('dateTo').value=to.toISOString().slice(0,10);
+  $('rangeFrom').setAttribute('aria-valuetext',from.toLocaleDateString('nl-BE'));
+  $('rangeTo').setAttribute('aria-valuetext',to.toLocaleDateString('nl-BE'));
+}
+['rangeFrom','rangeTo'].forEach(id=>$(id).addEventListener('change',()=>{sliderDates();loadCandidates()}));
+['dateFrom','dateTo'].forEach(id=>$(id).addEventListener('change',loadCandidates));
+document.querySelectorAll('#presets .chip').forEach(chip=>chip.onclick=()=>{
+  document.querySelectorAll('#presets .chip').forEach(c=>c.classList.toggle('active',c===chip));
+  const now=new Date();let from='',to='';
+  if(chip.dataset.preset==='5y'){const d=new Date(now);d.setFullYear(d.getFullYear()-5);to=d.toISOString().slice(0,10)}
+  if(chip.dataset.preset==='2y'){const d=new Date(now);d.setFullYear(d.getFullYear()-2);to=d.toISOString().slice(0,10)}
+  if(chip.dataset.preset==='lastyear'){from=(now.getFullYear()-1)+'-01-01';to=(now.getFullYear()-1)+'-12-31'}
+  $('dateFrom').value=from;$('dateTo').value=to;loadCandidates();
+});
+$('dryBtn').onclick=async()=>{
+  await loadCandidates();
+  if(!candidates)return;
+  $('dryList').innerHTML='<h3>Voorbeeld — vink aan wat verwerkt wordt</h3>'+candidates.preview.map(c=>`
+    <label class="item" style="display:block"><input type="checkbox" class="dry" value="${esc(c.id)}" checked>
+    <strong>${esc(c.subject)}</strong><br><span class="meta">${esc(c.date)} · ${esc(c.from)} · ${fmtMB(c.size)}</span></label>`).join('')
+    +(candidates.count>candidates.preview.length?`<p class="meta">Eerste ${candidates.preview.length} van ${candidates.count} getoond.</p>`:'');
+};
+function syncBody(){
+  const selected=[...document.querySelectorAll('.dry:checked')].map(x=>x.value);
+  return {date_from:dateVal('dateFrom'),date_to:dateVal('dateTo'),
+    sort_order:$('sortOrder').value,goal_gb:Number($('goalGb').value||0),
+    selected_ids:selected.length?selected:null};
+}
+$('syncBtn').onclick=async()=>{
+  $('syncBtn').disabled=true;$('syncResult').textContent='Synchroniseren…';
+  try{
+    const started=await api('/api/gmail/sync/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(syncBody())});
+    currentJob=started.job_id;$('cancelBtn').disabled=false;$('syncProgress').hidden=false;
+    const poll=setInterval(async()=>{
+      try{const s=await api('/api/gmail/sync/status/'+currentJob);
+        if(s.total)$('syncProgress').value=s.done/s.total*100;
+        $('syncResult').textContent=`Bezig: ${s.done} van ${s.total}, ${s.processed} verwerkt…`;
+        if(s.state!=='running'){clearInterval(poll);$('syncBtn').disabled=false;$('cancelBtn').disabled=true;
+          if(s.state==='failed')$('syncResult').textContent='Fout: '+s.error;
+          else{$('syncResult').textContent=`Klaar: ${s.result.processed} verwerkt, ${s.result.skipped} overgeslagen, ${s.result.errors.length} fouten. Samenvatting alleen naar jou gestuurd.`;loadLibrary();loadCandidates()}
         }
+      }catch(e){clearInterval(poll);$('syncResult').textContent='Fout: '+e.message;$('syncBtn').disabled=false}
+    },1000);
+  }catch(e){$('syncResult').textContent='Fout: '+e.message;$('syncBtn').disabled=false}
+};
+$('cancelBtn').onclick=async()=>{if(currentJob)await api('/api/gmail/sync/cancel/'+currentJob,{method:'POST'})};
+async function retro(dry){$('retroResult').textContent='Bezig…';
+  try{const r=await api('/api/gmail/retro/repair?dry_run='+dry,{method:'POST'});
+    $('retroResult').textContent=`Gecontroleerd ${r.checked}, ${dry?'te herstellen':'hersteld'} ${r.repaired}, kopieën naar prullenbak ${r.trashed}, overgeslagen ${r.skipped}, fouten ${r.errors.length}.`;
+    if(!dry)loadLibrary();
+  }catch(e){$('retroResult').textContent='Fout: '+e.message}}
+$('retroDry').onclick=()=>retro(true);$('retroRun').onclick=()=>{if(confirm('Retroactief herstellen uitvoeren?'))retro(false)};
 
-        input.addEventListener('change', () => handleFiles(input.files));
-
-        function handleFiles(files) {
-            const file = files[0];
-            if (!file) return;
-            if (!file.name.endsWith('.eml') && file.type !== 'message/rfc822') {
-                alert('Alleen .eml bestanden zijn toegestaan');
-                return;
-            }
-            if (file.size > 25 * 1024 * 1024) {
-                alert('Bestand te groot (max 25 MB)');
-                return;
-            }
-            const formData = new FormData();
-            formData.append('eml', file);
-            form.classList.add('drag-over');
-            fetch('/api/upload-eml', { method: 'POST', body: formData })
-                .then(r => r.json())
-                .then(data => {
-                    form.classList.remove('drag-over');
-                    if (data.downloadUrl) {
-                        alert('Upload succesvol! Download link: ' + data.downloadUrl);
-                        location.reload();
-                    } else {
-                        alert('Fout: ' + (data.detail || data.error || 'onbekend'));
-                    }
-                })
-                .catch(err => {
-                    form.classList.remove('drag-over');
-                    alert('Fout bij uploaden: ' + err.message);
-                });
-        }
-
-        // Generate / rotate the personal Apps Script API token
-        function generateToken() {
-            const btn = document.getElementById('generateTokenBtn');
-            if (!confirm('Een nieuw token genereren? Het oude token werkt daarna niet meer.')) return;
-            btn.disabled = true;
-            fetch('/api/user/token', { method: 'POST' })
-                .then(r => {
-                    if (!r.ok) throw new Error('HTTP ' + r.status);
-                    return r.json();
-                })
-                .then(data => {
-                    document.getElementById('tokenValue').textContent = data.token;
-                    document.getElementById('tokenResult').style.display = 'flex';
-                    btn.disabled = false;
-                })
-                .catch(err => {
-                    alert('Fout bij genereren van token: ' + err.message);
-                    btn.disabled = false;
-                });
-        }
-
-        function copyToken() {
-            const value = document.getElementById('tokenValue').textContent;
-            navigator.clipboard.writeText(value).then(() => alert('Token gekopieerd naar klembord.'));
-        }
-
-        // Gmail sync settings and manual run
-        const ageInput = document.getElementById('minAgeDays');
-        const mbInput = document.getElementById('minAttachmentMb');
-        const presets = Array.from(document.querySelectorAll('#agePresets .preset'));
-
-        function updatePresetState() {
-            presets.forEach(b => b.classList.toggle('active', b.dataset.days === ageInput.value));
-        }
-        presets.forEach(b => b.addEventListener('click', () => {
-            ageInput.value = b.dataset.days;
-            updatePresetState();
-        }));
-        updatePresetState();
-
-        function showSync(text, isError) {
-            const box = document.getElementById('syncResult');
-            box.style.display = 'block';
-            box.style.color = isError ? '#d93025' : '#1a1a2e';
-            box.textContent = text;
-        }
-
-        async function saveAndSync() {
-            const btn = document.getElementById('syncBtn');
-            const payload = {
-                min_age_days: Number(ageInput.value),
-                min_attachment_mb: Number(mbInput.value)
-            };
-            btn.disabled = true;
-            showSync('Instellingen opslaan en Gmail doorzoeken…', false);
-            try {
-                const saved = await fetch('/api/settings', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(payload)
-                });
-                console.log('[Gleaner] settings saved:', saved.status, saved.statusText);
-                if (!saved.ok) throw new Error('Instellingen niet opgeslagen (HTTP ' + saved.status + ')');
-                const r = await fetch('/api/gmail/sync', {method: 'POST'});
-                console.log('[Gleaner] sync response:', r.status, r.statusText, 'content-type:', r.headers.get('content-type'));
-                const text = await r.text(); // Read as text first
-                console.log('[Gleaner] sync response text (first 200):', text.substring(0, 200));
-                let jsonData;
-                try {
-                    jsonData = JSON.parse(text); // Try to parse JSON
-                    console.log('[Gleaner] JSON parsed:', jsonData);
-                } catch (e) {
-                    // Fallback: if not JSON, treat as error
-                    console.warn('[Gleaner] JSON parse failed:', e.message);
-                    jsonData = { detail: 'Backend returned geen geldige JSON-response', error: text, processed: 0, skipped: 0 };
-                }
-                if (r.status === 428) {
-                    showSync(jsonData.detail + ' Log opnieuw in om Gmail te verbinden.', true);
-                    return;
-                }
-                if (!r.ok) throw new Error(jsonData.detail || 'HTTP ' + r.status);
-                let msg = jsonData.processed + ' mail(s) verwerkt, ' + jsonData.skipped + ' overgeslagen.';
-                if (jsonData.errors && jsonData.errors.length) msg += ' Fouten: ' + jsonData.errors.join('; ');
-                showSync(msg, !!(jsonData.errors && jsonData.errors.length));
-                if (jsonData.processed) setTimeout(() => location.reload(), 1500);
-            } catch (err) {
-                showSync('Fout: ' + err.message, true);
-            } finally {
-                btn.disabled = false;
-            }
-        }
-    </script>
+$('saveSettings').onclick=async()=>{
+  try{await api('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    min_age_days:Number($('minAgeDays').value),min_attachment_mb:Number($('minAttachmentMb').value),
+    sort_order:$('sortOrder').value,exclude_labels:$('excludeLabels').value,exclude_senders:$('excludeSenders').value})});
+    $('settingsResult').textContent='Opgeslagen.';loadCandidates();
+  }catch(e){$('settingsResult').textContent='Fout: '+e.message}};
+$('emlFile').addEventListener('change',async e=>{
+  const file=e.target.files[0];if(!file)return;
+  const fd=new FormData();fd.append('eml',file);
+  try{await api('/api/upload-eml',{method:'POST',body:fd});alert('Upload gelukt');loadLibrary()}catch(err){alert(err.message)}});
+$('generateTokenBtn').onclick=async()=>{if(!confirm('Nieuw token? Het oude werkt daarna niet meer.'))return;
+  try{const d=await api('/api/user/token',{method:'POST'});$('tokenValue').textContent=d.token;$('tokenResult').hidden=false}catch(e){alert(e.message)}};
+$('copyToken').onclick=()=>navigator.clipboard.writeText($('tokenValue').textContent);
+$('revokeConsent').onclick=async()=>{if(confirm('Gmail-toegang intrekken?')){await api('/api/consent/revoke',{method:'POST'});location.reload()}};
+$('deleteAccount').onclick=async()=>{if(confirm('Account en alle gearchiveerde bijlagen definitief verwijderen?')){
+  await api('/api/account?confirm=VERWIJDER',{method:'DELETE'});location.href='/login'}};
+document.querySelectorAll('#agePresets .chip').forEach(c=>c.onclick=()=>{$('minAgeDays').value=c.dataset.days});
+loadLibrary();loadCandidates();
+</script>
 </body>
 </html>

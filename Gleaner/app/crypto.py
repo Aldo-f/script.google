@@ -52,3 +52,7 @@ def decrypt_bytes_for_hash(token: bytes, tenant: str) -> bytes:
         return fernet_for_hash(tenant).decrypt(token)
     except InvalidToken as exc:
         raise ValueError("decryption failed") from exc
+
+
+def encrypt_bytes_for_hash(data: bytes, tenant: str) -> bytes:
+    return fernet_for_hash(tenant).encrypt(data)

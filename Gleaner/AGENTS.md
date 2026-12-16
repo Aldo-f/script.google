@@ -6,7 +6,7 @@
 
 FastAPI service (Python 3.12) that lets a user sign in with Google, search **their own** Gmail for large attachments, copy them into encrypted per-tenant storage, replace the original mail with a small copy containing a signed download link, and trash the original. It is the Python successor to the archived Apps Script AttachmentCleaner (see [../99_ARCHIVE/AGENTS.md](../99_ARCHIVE/AGENTS.md)).
 
-- App: `app/main.py` (`FastAPI(title="Gleaner", version="3.0.0")`)
+- App: `app/main.py` (`FastAPI(title="Gleaner", version="3.1.0")`)
 - Public host: `https://gleaner.aldof.duckdns.org/`
 - Storage: `STORAGE_ROOT`, default `/data/gmail-attachments` (PVC)
 - Feature-level details, env matrix and OAuth prerequisites: [README.md](README.md)
@@ -19,7 +19,7 @@ python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload          # http://localhost:8000
 
-pytest -q --ignore=tests/e2e        # 81 passed; plain pytest adds 2 live-server errors
+pytest -q --ignore=tests/e2e        # 90 passed; plain pytest adds 2 live-server errors
 ```
 
 - In this workspace the populated venv is `venv/` (not `.venv/`): use `venv/bin/python -m pytest -q --ignore=tests/e2e`.
@@ -90,3 +90,25 @@ Gleaner/
 - `scripts/cleanup_expired.py` is the only way to apply `RETENTION_DAYS` to *all* users; the app also runs it for the current user at the start of a manual sync.
 - `app/config.py` binds `STORAGE_ROOT` at import; tests must reload modules (see `tests/AGENTS.md`).
 - CI for this service is `.github/workflows/gleaner.yml` (`pytest -q --ignore=tests/e2e`), separate from the GAS workflows.
+
+
+## 2026-12-16 improvement run (phases 0-5)
+- Rewritten mail keeps the original Date as Gmail internalDate
+  (`internalDateSource=dateHeader`), full original text/HTML/inline/small
+  attachments, download note at the END. Only archived parts are removed.
+- Dedupe on Gmail id + RFC822 Message-ID, per-user sync lock, protected
+  mail (`-is:starred -is:important`) never touched, hash-verify archive
+  before trashing the original.
+- Notifications: ONE summary to the owner only, no subjects/links, explicit
+  "nothing re-sent". Never mail the original sender/recipients.
+- Library after login: search/filter/sort/bulk, detail, Gmail deep link
+  (`rfc822msgid:`) + in-app .eml view, undo, link revoke/rotate/
+  login-required (revoked=410), export, consent revoke, account delete.
+- Sync UX: metadata-only candidates (10-min in-memory cache), date slider +
+  histogram + presets + date fields, goal "maak x GB vrij", sort
+  oldest/largest/newest, dry-run selection, background job progress/cancel.
+- Privacy/security gate per phase: docs/PRIVACY.md, /privacy page, audit
+  90d without content, log redaction, security headers, rate-limited
+  downloads. OAuth publishing needs paid CASA -> stays Testing, UI warns
+  before 7-day token expiry.
+- Backup: scripts/backup_storage.py (ciphertext + hash manifest, tombstones).

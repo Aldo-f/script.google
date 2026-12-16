@@ -12,7 +12,7 @@ def test_build_query():
     from app.config import PROCESSED_LABEL
     from app.gmail_service import build_query
     assert build_query(30, 10) == (
-        "has:attachment larger:10M older_than:30d -label:bijlagen-verwerkt"
+        "has:attachment larger:10M -is:starred -is:important -label:bijlagen-verwerkt older_than:30d"
     )
     assert PROCESSED_LABEL == "bijlagen-verwerkt"
 
@@ -124,7 +124,7 @@ def test_get_message_returns_thread_id(client, fake_http):
         FakeResponse({"raw": encoded, "threadId": "thread-42"}),
     ]
     msg = GmailService(USER).get_message("m1")
-    assert msg == {"raw": b"raw", "thread_id": "thread-42"}
+    assert msg["raw"] == b"raw" and msg["thread_id"] == "thread-42"
 
 
 def test_get_or_create_label_reuses_existing(client, fake_http):
@@ -148,6 +148,7 @@ def test_insert_rewritten_sets_base64_and_label(client, fake_http):
         FakeResponse({"id": "new"}),
     ]
     GmailService(USER).insert_rewritten(b"raw bytes", ["Label_1"], thread_id="thread-42")
+    assert fake_http.calls[-1][3]["params"] == {"internalDateSource": "dateHeader"}
     payload = fake_http.calls[-1][3]["json"]
     assert payload["labelIds"] == ["Label_1"]
     assert payload["threadId"] == "thread-42"
@@ -195,7 +196,7 @@ def test_sync_user_processes_and_trashes(client, monkeypatch):
             calls.append(("trash", message_id))
 
     monkeypatch.setattr(sync_module, "GmailService", FakeGmail)
-    monkeypatch.setattr(sync_module, "send_download_email",
+    monkeypatch.setattr(sync_module, "send_run_summary",
                         lambda *args, **kwargs: calls.append("mail"))
     user_settings_store.save(USER, 30, 1)
 
@@ -236,7 +237,7 @@ def test_sync_user_is_idempotent(client, monkeypatch):
             trashes.append(message_id)
 
     monkeypatch.setattr(sync_module, "GmailService", FakeGmail)
-    monkeypatch.setattr(sync_module, "send_download_email", lambda *a, **k: None)
+    monkeypatch.setattr(sync_module, "send_run_summary", lambda *a, **k: None)
     user_settings_store.save(USER, 30, 1)
 
     first = sync_module.sync_user(USER, max_messages=5)
@@ -276,7 +277,7 @@ def test_sync_user_isolates_per_message_errors(client, monkeypatch):
             pass
 
     monkeypatch.setattr(sync_module, "GmailService", FakeGmail)
-    monkeypatch.setattr(sync_module, "send_download_email", lambda *a, **k: None)
+    monkeypatch.setattr(sync_module, "send_run_summary", lambda *a, **k: None)
     result = sync_module.sync_user(USER, max_messages=5)
     assert result["processed"] == 1
     assert result["errors"] and "kapot" in result["errors"][0]

@@ -73,6 +73,16 @@ class UserStore:
     def user_id_for_token(self, token: str) -> str | None:
         return self._tokens.get(token_hash(token))
 
+    def delete_user(self, user_id: str) -> bool:
+        with self._lock:
+            entry = next((u for u in self._users if u["user_id"] == user_id), None)
+            if not entry:
+                return False
+            self._users.remove(entry)
+            self._tokens.pop(entry["token_sha256"], None)
+            self._persist()
+            return True
+
     def list_users(self) -> list[dict]:
         return [{"user_id": u["user_id"], "created": u["created"]} for u in self._users]
 

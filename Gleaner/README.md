@@ -121,7 +121,7 @@ secrets live in the k8s Secret `gleaner-webhook-secrets`.
 
 ```bash
 pip install -r requirements.txt
-pytest -q --ignore=tests/e2e   # 81 tests; same command runs in CI
+pytest -q --ignore=tests/e2e   # 90 tests; same command runs in CI
 ```
 
 New tests cover the login screen, state nonce/TTL, signed download-link expiry,
@@ -162,3 +162,12 @@ OLD_USER_MASTER_KEY=... NEW_USER_MASTER_KEY=... USER_KEY_SALT=... \
   STORAGE_ROOT=/data/gmail-attachments python3 scripts/rotate_key.py --dry-run
 # repeat without --dry-run, then update the k8s Secret
 ```
+
+
+## 2026-12-16
+Datum behouden bij herschrijven, notitie onderaan, volledige tekst/inline
+behouden, dedupe + sync-lock, beschermde mail uitgesloten, samenvatting
+alleen naar eigenaar, bijlagenbibliotheek (zoeken/filteren/bulk/undo/link
+intrekken-roteren-login-plichtig), datumslider+histogram+presets,
+ruimiedoel "maak x GB vrij", dry-run, voortgang/annuleren, retroactief
+herstel, privacyverklaring op /privacy en register in docs/PRIVACY.md.

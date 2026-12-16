@@ -31,6 +31,9 @@ class UserSettingsStore:
         return {
             "min_age_days": DEFAULT_MIN_AGE_DAYS,
             "min_attachment_mb": DEFAULT_MIN_ATTACHMENT_MB,
+            "sort_order": "oldest",
+            "exclude_labels": "",
+            "exclude_senders": "",
         }
 
     def _path(self, user_id: str) -> Path:
@@ -45,21 +48,32 @@ class UserSettingsStore:
             data = json.loads(decrypt_bytes(raw, user_id).decode("utf-8"))
         except (ValueError, OSError, UnicodeDecodeError):
             return self.defaults()
+        return self._clean(data)
+
+    @staticmethod
+    def _clean(data: dict) -> dict:
+        sort = data.get("sort_order")
         return {
             "min_age_days": _as_int(data.get("min_age_days"), DEFAULT_MIN_AGE_DAYS,
                                     1, MAX_MIN_AGE_DAYS),
             "min_attachment_mb": _as_int(data.get("min_attachment_mb"),
                                          DEFAULT_MIN_ATTACHMENT_MB,
                                          1, MAX_MIN_ATTACHMENT_MB),
+            "sort_order": sort if sort in ("oldest", "largest", "newest") else "oldest",
+            "exclude_labels": str(data.get("exclude_labels") or "")[:500],
+            "exclude_senders": str(data.get("exclude_senders") or "")[:500],
         }
 
-    def save(self, user_id: str, min_age_days, min_attachment_mb) -> dict:
-        clean = {
-            "min_age_days": _as_int(min_age_days, DEFAULT_MIN_AGE_DAYS,
-                                    1, MAX_MIN_AGE_DAYS),
-            "min_attachment_mb": _as_int(min_attachment_mb, DEFAULT_MIN_ATTACHMENT_MB,
-                                         1, MAX_MIN_ATTACHMENT_MB),
-        }
+    def save(self, user_id: str, min_age_days, min_attachment_mb,
+             sort_order: str = "oldest", exclude_labels: str = "",
+             exclude_senders: str = "") -> dict:
+        clean = self._clean({
+            "min_age_days": min_age_days,
+            "min_attachment_mb": min_attachment_mb,
+            "sort_order": sort_order,
+            "exclude_labels": exclude_labels,
+            "exclude_senders": exclude_senders,
+        })
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
             path = self._path(user_id)
@@ -71,3 +85,7 @@ class UserSettingsStore:
 
 
 user_settings_store = UserSettingsStore()
+
+
+def delete_settings(user_id: str) -> None:
+    user_settings_store._path(user_id).unlink(missing_ok=True)

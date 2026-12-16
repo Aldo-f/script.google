@@ -6,6 +6,8 @@ from pathlib import Path
 # Label used by both the legacy Apps Script cleaner and the Python Gmail sync.
 # Marking rewritten messages keeps a second run from picking them up again.
 PROCESSED_LABEL = "bijlagen-verwerkt"
+APP_VERSION = os.getenv("APP_VERSION", "3.1.0")
+BUILD_ID = os.getenv("BUILD_ID", "2026-12-16")
 
 
 class Settings:
@@ -55,6 +57,10 @@ class Settings:
 
     # Maximum accepted size for a manual .eml upload.
     MAX_EML_UPLOAD_MB = int(os.getenv("MAX_EML_UPLOAD_MB", "25"))
+    AUDIT_RETENTION_DAYS = int(os.getenv("AUDIT_RETENTION_DAYS", "90"))
+    DOWNLOAD_RATE_LIMIT_PER_MINUTE = int(os.getenv("DOWNLOAD_RATE_LIMIT_PER_MINUTE", "30"))
+    SYNC_PAUSE_LOAD = float(os.getenv("SYNC_PAUSE_LOAD", "16"))
+    SYNC_MESSAGE_DELAY_SECONDS = float(os.getenv("SYNC_MESSAGE_DELAY_SECONDS", "0.2"))
 
     @classmethod
     def ensure_dirs(cls) -> None:

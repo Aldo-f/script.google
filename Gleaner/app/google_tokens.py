@@ -6,6 +6,7 @@ File names are derived from tenant_hash(user_id), never from request input.
 import base64
 import json
 import threading
+import time
 from pathlib import Path
 
 from .config import settings
@@ -28,7 +29,7 @@ class GoogleTokenStore:
             self.root.mkdir(parents=True, exist_ok=True)
             path = self._path(user_id)
             blob = encrypt_bytes(
-                json.dumps({"refresh_token": refresh_token}).encode("utf-8"),
+                json.dumps({"refresh_token": refresh_token, "saved_at": int(time.time())}).encode("utf-8"),
                 user_id,
             )
             tmp = path.with_suffix(".tmp")
@@ -46,6 +47,23 @@ class GoogleTokenStore:
             return data.get("refresh_token")
         except (ValueError, OSError, UnicodeDecodeError):
             return None
+
+    def saved_at(self, user_id: str) -> int | None:
+        path = self._path(user_id)
+        if not path.exists():
+            return None
+        try:
+            raw = base64.b64decode(path.read_bytes())
+            data = json.loads(decrypt_bytes(raw, user_id).decode("utf-8"))
+            return data.get("saved_at")
+        except (ValueError, OSError, UnicodeDecodeError):
+            return None
+
+    def token_age_days(self, user_id: str) -> float | None:
+        saved = self.saved_at(user_id)
+        if not saved:
+            return None
+        return max(0.0, (time.time() - saved) / 86400)
 
     def has_token(self, user_id: str) -> bool:
         return self._path(user_id).exists()
