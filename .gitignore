@@ -8,6 +8,7 @@ credentials.json
 .DS_Store
 *.js
 !scripts/*.js
+!Gleaner/app/static/vendor/material-web.js
 creds.json
 graphify-out/
 /data/gmail-attachments/
