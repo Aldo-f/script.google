@@ -60,7 +60,7 @@ def test_tampered_state_is_rejected(client, monkeypatch):
 
 
 def test_dashboard_redirects_to_login_page(client):
-    r = client.get("/", follow_redirects=False)
+    r = client.get("/dashboard/", follow_redirects=False)
     assert r.status_code == 302
     assert r.headers["location"] == "/login?next=%2F"
 

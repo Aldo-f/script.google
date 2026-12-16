@@ -333,5 +333,5 @@ $('deleteAccount').onclick=async()=>{if(confirm('Account en alle gearchiveerde b
 document.querySelectorAll('#agePresets .chip').forEach(c=>c.onclick=()=>{$('minAgeDays').value=c.dataset.days});
 loadLibrary();loadCandidates();
 </script>
-</body>
+{% include "support_fab.html" %}</body>
 </html>

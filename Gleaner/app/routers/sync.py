@@ -51,6 +51,17 @@ def _check_cooldown(user_id: str) -> None:
         _last_sync[user_id] = now
 
 
+def _check_quota(user_id: str) -> None:
+    if settings.TENANT_QUOTA_GB <= 0:
+        return
+    from ..storage import list_items
+    used = sum(i.zip_size for i in list_items(user_id))
+    if used >= settings.TENANT_QUOTA_GB * 1024 ** 3:
+        raise HTTPException(
+            403, f"Opslagquota bereikt ({settings.TENANT_QUOTA_GB:.0f} GB). "
+                 "Verwijder oude bijlagen of vraag via Hulp meer ruimte.")
+
+
 def _require_connection(user_id: str) -> None:
     if not has_gmail_connection(user_id):
         raise HTTPException(
@@ -85,6 +96,8 @@ def gmail_candidates(request: Request, date_from: str = "", date_to: str = ""):
             profile = {}
     except Exception as exc:
         raise _translate(exc)
+    from ..public_store import funnel
+    funnel("dry_run")
     summary = candidate_summary(candidates)
     preview = sorted(candidates, key=lambda c: c["internal_date"] or 0)[:100]
     return {**summary, "profile": profile, "preview": preview,
@@ -116,6 +129,7 @@ def gmail_retro_repair(request: Request, dry_run: bool = False):
 def gmail_sync(request: Request, body: SyncIn | None = None):
     user_id = current_session_user(request)
     _require_connection(user_id)
+    _check_quota(user_id)
     _check_cooldown(user_id)
     body = body or SyncIn()
     try:
@@ -134,6 +148,7 @@ def gmail_sync(request: Request, body: SyncIn | None = None):
 def gmail_sync_start(request: Request, body: SyncIn | None = None):
     user_id = current_session_user(request)
     _require_connection(user_id)
+    _check_quota(user_id)
     _check_cooldown(user_id)
     body = body or SyncIn()
     job_id = uuid.uuid4().hex[:16]

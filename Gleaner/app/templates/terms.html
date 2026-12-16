@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% if lang=='en' %}Terms{% else %}Voorwaarden{% endif %} — Gleaner</title>
+<style>body{font-family:system-ui,sans-serif;margin:24px auto;max-width:760px;padding:0 20px;line-height:1.6;color:#202124}</style>
+</head><body>
+<p><a href="/?lang={{ lang }}">← Gleaner</a></p>
+{% if lang=='en' %}
+<h1>Terms, in plain words</h1>
+<p>Gleaner is a free hobby project in closed beta, provided <strong>as-is</strong>, best effort, with no guarantee of availability or fitness for any purpose.</p>
+<ul>
+<li>You remain responsible for your own backups. Gleaner keeps an encrypted archive and undo, but that is not a substitute for your own backup.</li>
+<li>Beta limits: Google Testing mode (weekly re-login, “unverified app” screen), invitations in waves, storage quota per account, the server can be offline.</li>
+<li>Nothing is re-sent to original senders/recipients; summaries go only to you.</li>
+<li>You can export everything, revoke Google access and delete your account in the app at any time.</li>
+<li>Support via the help button; reply usually within a few days (about 5 hours/week).</li>
+<li>The self-hosted version is AGPL-licensed; run it yourself if you want full control.</li>
+</ul>
+{% else %}
+<h1>Voorwaarden, in mensentaal</h1>
+<p>Gleaner is een gratis hobbyproject in gesloten bèta, aangeboden <strong>as-is</strong>, best effort, zonder garantie op beschikbaarheid of geschiktheid.</p>
+<ul>
+<li>Je blijft verantwoordelijk voor je eigen backups. Gleaner bewaart een versleuteld archief met undo, maar dat vervangt je eigen backup niet.</li>
+<li>Bèta-limieten: Google Testing-modus (wekelijks opnieuw inloggen, “unverified app”-scherm), uitnodigingen in golven, opslagquota per account, de server kan offline zijn.</li>
+<li>Er wordt niets opnieuw verstuurd naar oorspronkelijke afzenders/ontvangers; samenvattingen gaan alleen naar jou.</li>
+<li>Je kan altijd alles exporteren, Google-toegang intrekken en je account verwijderen in de app.</li>
+<li>Support via de hulpknop; antwoord meestal binnen enkele dagen (ongeveer 5 uur/week).</li>
+<li>De self-hosted versie is AGPL-gelicentieerd; draai ze zelf als je volledige controle wil.</li>
+</ul>
+{% endif %}
+<p><a href="/privacy">Privacy</a> · <a href="/status">Status</a></p>
+{% include "support_fab.html" %}
+</body></html>

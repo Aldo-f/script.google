@@ -6,7 +6,7 @@ from pathlib import Path
 # Label used by both the legacy Apps Script cleaner and the Python Gmail sync.
 # Marking rewritten messages keeps a second run from picking them up again.
 PROCESSED_LABEL = "bijlagen-verwerkt"
-APP_VERSION = os.getenv("APP_VERSION", "3.1.0")
+APP_VERSION = os.getenv("APP_VERSION", "3.2.0")
 BUILD_ID = os.getenv("BUILD_ID", "2026-12-16")
 
 
@@ -61,6 +61,13 @@ class Settings:
     DOWNLOAD_RATE_LIMIT_PER_MINUTE = int(os.getenv("DOWNLOAD_RATE_LIMIT_PER_MINUTE", "30"))
     SYNC_PAUSE_LOAD = float(os.getenv("SYNC_PAUSE_LOAD", "16"))
     SYNC_MESSAGE_DELAY_SECONDS = float(os.getenv("SYNC_MESSAGE_DELAY_SECONDS", "0.2"))
+
+    # Production beta (Route A) + support FAB.
+    SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "aldo@usful.be")
+    TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+    TENANT_QUOTA_GB = float(os.getenv("TENANT_QUOTA_GB", "20"))
+    BETA_INVITE_ONLY = os.getenv("BETA_INVITE_ONLY", "true").lower() == "true"
 
     @classmethod
     def ensure_dirs(cls) -> None:

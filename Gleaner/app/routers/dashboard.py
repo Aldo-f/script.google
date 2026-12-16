@@ -19,7 +19,15 @@ def dashboard(request: Request):
     try:
         user_id = current_session_user(request)
     except HTTPException:
-        # Browser pages get a login screen; /api/* and /webhook/* stay 401 JSON.
+        # Anonymous visitors get the public landing (what + how + demo +
+        # waitlist) instead of a login wall; /api/* stays 401 JSON.
+        if request.url.path == "/":
+            from ..public_store import funnel
+            funnel("landing")
+            lang = "en" if request.query_params.get("lang") == "en" else "nl"
+            return templates.TemplateResponse(
+                request, "landing.html",
+                {"lang": lang, "version": APP_VERSION, "build": BUILD_ID})
         return RedirectResponse("/login?next=%2F", status_code=302)
 
     items = list_items(user_id)

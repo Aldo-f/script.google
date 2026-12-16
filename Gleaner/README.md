@@ -171,3 +171,22 @@ alleen naar eigenaar, bijlagenbibliotheek (zoeken/filteren/bulk/undo/link
 intrekken-roteren-login-plichtig), datumslider+histogram+presets,
 ruimiedoel "maak x GB vrij", dry-run, voortgang/annuleren, retroactief
 herstel, privacyverklaring op /privacy en register in docs/PRIVACY.md.
+
+## Production beta + self-hosting (2026-12-16, v3.2.0)
+
+Route A (closed beta) -> B (self-hosted), AGPL-3.0 (`LICENSE`).
+
+- `/` anonymous = landing (nl-BE/en): what/how, before/after, FAQ,
+  waitlist (`POST /api/waitlist`, encrypted at rest), demo at `/demo`
+  with a pretend mailbox (slider + "free up x GB", no account).
+- Login page explains `gmail.modify` + beta limits before Google.
+- Support FAB on every page -> `POST /api/support` -> mail to
+  `SUPPORT_EMAIL` (default aldo@usful.be, Reply-To = sender) +
+  optional Telegram notice with ticket id only (`TELEGRAM_BOT_TOKEN`,
+  `TELEGRAM_CHAT_ID`). Audit stores id/category/time only.
+- `/terms`, `/status`, per-tenant quota `TENANT_QUOTA_GB` (default 20),
+  aggregate funnel counts without identifiers.
+- Material Web vendored under `app/static/vendor/` (Apache-2.0
+  license included), no CDN/trackers/external fonts.
+- Self-host: see `docs/SELF_HOSTING.md` + `.env.example` +
+  `docker compose up -d --build`.

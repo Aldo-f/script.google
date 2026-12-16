@@ -93,7 +93,10 @@ def test_callback_invalid_code_returns_400(client, monkeypatch):
 # ─── dashboard ──────────────────────────────────────────────────────────────
 
 def test_dashboard_requires_login(client):
+    # Anonymous root is the public landing; dashboard still requires login.
     r = client.get("/", follow_redirects=False)
+    assert r.status_code == 200 and "Gmail vol?" in r.text
+    r = client.get("/dashboard/", follow_redirects=False)
     assert r.status_code == 302
     assert r.headers["location"].startswith("/login?next=")
 

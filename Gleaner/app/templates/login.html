@@ -21,7 +21,10 @@
     <main class="card">
         <span class="logo" aria-hidden="true">📎</span>
         <h1>Gleaner</h1>
-        <p>Je Gmail-bijlagen veilig verzamelen en downloaden. Log in met je Google-account om verder te gaan.</p>
+        <p>Gleaner archiveert grote bijlagen uit je Gmail; je mail blijft volledig leesbaar met een downloadlink onderaan.</p>
+        <div style="text-align:left;background:#fef7e0;border-radius:8px;padding:14px;margin-bottom:20px;font-size:.92rem">
+        <strong>Voor je inlogt:</strong> Google vraagt toestemming voor <code>gmail.modify</code> — mails met grote bijlagen lezen, een kleinere kopie invoegen en het origineel naar de prullenbak verplaatsen. Er wordt niets verstuurd naar oorspronkelijke ontvangers. Je kan toegang altijd intrekken via myaccount.google.com.<br><br>
+        <strong>Bèta:</strong> Google toont een “unverified app”-scherm (klik “Advanced” → verder) en toegang vervalt na 7 dagen, dus wekelijks opnieuw inloggen. Eerst alleen een droge lijst bekijken kan ook: <a href="/demo">demo zonder account</a>.</div>
         <a href="/auth/google/start{% if next_path %}?next={{ next_path }}{% endif %}" class="google-btn">
             <svg viewBox="0 0 48 48" aria-hidden="true">
                 <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
@@ -33,5 +36,5 @@
         </a>
         <p class="hint">Je wordt doorgestuurd naar Google om je account te kiezen.</p>
     </main>
-<p><a href="/privacy">Privacyverklaring</a></p></body>
+<p><a href="/">Wat is Gleaner?</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Voorwaarden</a></p>{% include "support_fab.html" %}</body>
 </html>

@@ -15,7 +15,8 @@ from .config import settings
 log = logging.getLogger(__name__)
 
 
-def _send(to_email: str, subject: str, text: str, html: str) -> bool:
+def _send(to_email: str, subject: str, text: str, html: str,
+          reply_to: str | None = None) -> bool:
     if not settings.SMTP_HOST or settings.SMTP_HOST == "localhost":
         log.info("email mock: summary to owner suppressed (SMTP localhost)")
         return True
@@ -23,6 +24,8 @@ def _send(to_email: str, subject: str, text: str, html: str) -> bool:
     msg["Subject"] = subject
     msg["From"] = f"{settings.SMTP_FROM_NAME} <{settings.SMTP_FROM}>"
     msg["To"] = to_email
+    if reply_to:
+        msg["Reply-To"] = reply_to
     msg.attach(MIMEText(text, "plain", "utf-8"))
     msg.attach(MIMEText(html, "html", "utf-8"))
     try:
@@ -92,3 +95,16 @@ def send_download_email(to_email: str, subject: str, url: str, zip_size: int,
         f"<p><a href=\"{escape(url, quote=True)}\">Download de bijlagen</a></p>"
     )
     return _send(to_email, "Gleaner: bijlagen gearchiveerd", text, html)
+
+
+def send_support_email(ticket_id: str, category: str, from_email: str,
+                       message: str) -> bool:
+    """Support FAB -> SUPPORT_EMAIL. Mail is the source of truth."""
+    text = (f"Nieuw Gleaner supportticket #{ticket_id} ({category})\n"
+            f"Van: {from_email or '(anoniem)'}\n\n{message}\n")
+    html = (f"<p>Nieuw Gleaner supportticket <strong>#{ticket_id}</strong> "
+            f"({escape(category)})</p><p>Van: {escape(from_email or '(anoniem)')}</p>"
+            f"<pre>{escape(message)}</pre>")
+    return _send(settings.SUPPORT_EMAIL,
+                 f"[Gleaner support #{ticket_id}] {category}",
+                 text, html, reply_to=from_email or None)

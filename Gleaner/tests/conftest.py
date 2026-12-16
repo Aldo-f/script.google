@@ -10,6 +10,7 @@ MODULES = (
     "app.config", "app.crypto", "app.users", "app.storage", "app.emailer",
     "app.auth", "app.google_tokens", "app.settings_store", "app.mime",
     "app.gmail_service", "app.deps", "app.sync",
+    "app.public_store", "app.routers.public",
     "app.routers.auth", "app.routers.dashboard", "app.routers.api",
     "app.routers.sync", "app.routers.core", "app.main",
 )

@@ -8,9 +8,11 @@ import re
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
 
 from .config import APP_VERSION, settings
-from .routers import api, auth, core, dashboard
+from .routers import api, auth, core, dashboard, public
 from .routers import sync as sync_router
 from .users import user_store
 
@@ -70,6 +72,8 @@ async def security_headers(request: Request, call_next):
     return response
 
 
+app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+app.include_router(public.router)
 app.include_router(auth.router)
 app.include_router(dashboard.router)
 app.include_router(api.router)
