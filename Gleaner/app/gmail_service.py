@@ -17,6 +17,10 @@ GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 
 
+class GmailError(Exception):
+    """Generic Gmail API failure (message is safe to show)."""
+
+
 class GmailAuthError(Exception):
     """Refresh token missing or revoked: the user must re-authorise."""
 
@@ -102,7 +106,7 @@ class GmailService:
                 "Gmail-limiet bereikt (429). Wacht enkele minuten en "
                 "synchroniseer daarna opnieuw; er is niets verloren.")
         if resp.status_code >= 400:
-            raise RuntimeError(f"Gmail API fout: HTTP {resp.status_code} bij {method} {path}")
+            raise GmailError(f"Gmail API fout: HTTP {resp.status_code} bij {method} {path}")
         return resp.json() if resp.content else {}
 
     def search(self, query: str, cap: int = 50) -> list[str]:
