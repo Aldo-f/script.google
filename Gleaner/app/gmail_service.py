@@ -198,9 +198,16 @@ class GmailService:
             body["labelIds"] = label_ids
         if thread_id:
             body["threadId"] = thread_id
-        return self._request("POST", "/messages",
-                             params={"internalDateSource": "dateHeader"},
-                             json=body)
+        try:
+            return self._request("POST", "/messages", json=body,
+                                 params={"internalDateSource": "dateHeader"})
+        except GmailError as exc:
+            # Stale threadId (original trashed) -> 404; retry without it.
+            if "404" in str(exc) and body.pop("threadId", None):
+                return self._request(
+                    "POST", "/messages", json=body,
+                    params={"internalDateSource": "dateHeader"})
+            raise
 
     def trash(self, message_id: str) -> dict:
         return self._request("POST", f"/messages/{message_id}/trash")
