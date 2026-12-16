@@ -21,7 +21,7 @@ from .gmail_service import GmailAuthError, GmailService, build_query
 from .google_tokens import google_token_store
 from .mime import NOTE_TEXT, parse_message, rewrite_without_attachments
 from .settings_store import user_settings_store
-from .storage import (audit, cleanup_expired, get_meta, list_items,
+from .storage import (audit, cleanup_expired, delete_item, get_meta, list_items,
                       message_already_saved, read_eml, save_email, update_meta,
                       verify_archived)
 
@@ -281,6 +281,22 @@ def undo_item(user_id: str, download_id: str, service=None) -> dict:
             "messageId": (inserted or {}).get("id", "")}
 
 
+def _match_item(items, row):
+    """Match a Gmail copy to a library item; old meta lacks RFC822 id, so
+    fall back to subject + mail date (exact, unambiguous in practice)."""
+    for item in items:
+        if item.meta.get("subject") != row.get("subject"):
+            continue
+        try:
+            mail_dt = datetime.fromisoformat(
+                str(item.meta.get("date", "")).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if abs(int(mail_dt.timestamp() * 1000) - int(row.get("internal_date", 0))) < 120_000:
+            return item
+    return None
+
+
 def retro_inventory(user_id: str, service=None) -> list[dict]:
     """List already-processed copies that need repair (metadata only).
 
@@ -296,13 +312,15 @@ def retro_inventory(user_id: str, service=None) -> list[dict]:
         rows.append(meta)
     by_rfc822: Counter = Counter(r["rfc822_message_id"] for r in rows
                                  if r["rfc822_message_id"])
-    items = {i.meta.get("rfc822MessageId"): i for i in list_items(user_id)}
+    all_items = list_items(user_id)
+    items = {i.meta.get("rfc822MessageId"): i for i in all_items
+             if i.meta.get("rfc822MessageId")}
     out = []
     for row in rows:
         reasons = []
         if by_rfc822.get(row["rfc822_message_id"], 0) > 1:
             reasons.append("duplicaat")
-        item = items.get(row["rfc822_message_id"])
+        item = items.get(row["rfc822_message_id"]) or _match_item(all_items, row)
         out.append({**row, "reasons": reasons,
                     "download_id": item.download_id if item else "",
                     "archived": bool(item)})
@@ -326,10 +344,18 @@ def retro_repair(user_id: str, service=None, dry_run: bool = False) -> dict:
 
     report = {"checked": len(inventory), "repaired": 0, "trashed": 0,
               "skipped": 0, "errors": [], "dry_run": dry_run, "details": []}
-    for item in list_items(user_id):
+    grouped: dict[tuple, list] = {}
+    for it in list_items(user_id):
+        key = (it.meta.get("rfc822MessageId") or it.meta.get("subject", ""),
+               it.meta.get("date", ""))
+        grouped.setdefault(key, []).append(it)
+    for group in grouped.values():
+        item, extra_items = group[0], group[1:]
         meta = item.meta
         rfc822 = meta.get("rfc822MessageId", "")
-        copies = by_rfc822.get(rfc822, [])
+        copies = by_rfc822.get(rfc822, []) if rfc822 else [
+            r for r in inventory
+            if _match_item([item], r) is not None]
         if not copies:
             report["skipped"] += 1
             continue
@@ -358,7 +384,8 @@ def retro_repair(user_id: str, service=None, dry_run: bool = False) -> dict:
             report["skipped"] += 1
             continue
         detail = {"download_id": item.download_id,
-                  "copies": len(copies), "faulty": len(faulty)}
+                  "copies": len(copies), "faulty": len(faulty),
+                  "duplicate_items": len(extra_items)}
         report["details"].append(detail)
         if dry_run:
             report["repaired"] += 1
@@ -372,11 +399,15 @@ def retro_repair(user_id: str, service=None, dry_run: bool = False) -> dict:
                 continue
             # Only remove parts that are actually archived (hash match);
             # small attachments that stayed in the mail stay again.
-            archived_hashes = {a.get("sha256") for a in meta.get("attachments", [])}
+            archived_hashes = {a.get("sha256") for a in meta.get("attachments", [])
+                               if a.get("sha256")}
+            archived_names = {(a.get("filename"), a.get("size"))
+                              for a in meta.get("attachments", [])}
             parsed.archived_part_indexes = [
                 idx for idx, att in zip(parsed.archived_part_indexes,
                                         parsed.payload.attachments)
-                if att.sha256 in archived_hashes]
+                if att.sha256 in archived_hashes
+                or (att.filename, att.size) in archived_names]
             url = download_url(tenant_hash(user_id), item.download_id,
                                version=int(meta.get("linkVersion", 0)))
             rewritten = rewrite_without_attachments(parsed, url)
@@ -391,6 +422,11 @@ def retro_repair(user_id: str, service=None, dry_run: bool = False) -> dict:
             for copy_row in copies:
                 service.trash(copy_row["id"])
                 report["trashed"] += 1
+            for extra in extra_items:
+                delete_item(user_id, extra.download_id)
+                report["trashed"] += 0
+                detail["duplicate_items_deleted"] = \
+                    detail.get("duplicate_items_deleted", 0) + 1
             report["repaired"] += 1
             audit(user_id, "retro-repair", item.download_id)
         except GmailAuthError:
