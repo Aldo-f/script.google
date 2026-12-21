@@ -100,6 +100,23 @@ function testGetGeminiApiKeys() {
 }
 
 /**
+ * Test comma-separated parsing for all providers.
+ */
+function testParseApiKeysAllProviders() {
+  withAiMocks_(function() { throw new Error('no fetch expected'); }, function(store) {
+    store.GEMINI_API_KEY = 'g1, g2 ,';
+    store.FREE_LLM_API_KEY = 'f1,f2';
+    store.OPENROUTER_API_KEY = ' o1 , o2, o3 ';
+    assertAi_('gemini keys', JSON.stringify(getGeminiApiKeys()) === '["g1","g2"]');
+    assertAi_('freellm keys', JSON.stringify(getFreeLLMApiKeys()) === '["f1","f2"]');
+    assertAi_('openrouter keys', JSON.stringify(getOpenRouterApiKeys()) === '["o1","o2","o3"]');
+    assertAi_('freellm first key', getFreeLLMApiKey() === 'f1');
+    assertAi_('openrouter first key', getOpenRouterApiKey() === 'o1');
+  });
+  log('✅ testParseApiKeysAllProviders passed');
+}
+
+/**
  * Test FreeLLMAPI call (requires network)
  */
 function testCallFreeLLM() {

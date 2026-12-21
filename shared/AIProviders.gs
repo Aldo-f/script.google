@@ -14,8 +14,8 @@
  *
  * Required Script Properties:
  *   GEMINI_API_KEY    — comma-separated Gemini API keys (optional)
- *   FREE_LLM_API_KEY  — FreeLLMAPI key (optional — fallback)
- *   OPENROUTER_API_KEY — OpenRouter API key (optional — fallback)
+ *   FREE_LLM_API_KEY  — comma-separated FreeLLMAPI keys (optional — fallback)
+ *   OPENROUTER_API_KEY — comma-separated OpenRouter API keys (optional — fallback)
  */
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -41,33 +41,39 @@ function aiLog_(msg) {
 // ════════════════════════════════════════════════════════════════════════════
 
 /**
- * Parse comma-separated GEMINI_API_KEY from Script Properties.
+ * Parse a comma-separated Script Property into a list of keys.
  * "key1,key2,key3" → ["key1", "key2", "key3"]
  */
-function getGeminiApiKeys() {
-  const raw = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+function parseApiKeys_(raw) {
   if (!raw) return [];
   return raw.split(',').map(k => k.trim()).filter(k => k.length > 0);
 }
 
-/**
- * Read FREE_LLM_API_KEY from Script Properties.
- * Returns the key string, or null if not set.
- */
-function getFreeLLMApiKey() {
-  const raw = PropertiesService.getScriptProperties().getProperty('FREE_LLM_API_KEY');
-  if (!raw) return null;
-  return raw.trim();
+/** Comma-separated GEMINI_API_KEY keys from Script Properties. */
+function getGeminiApiKeys() {
+  return parseApiKeys_(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY'));
 }
 
-/**
- * Read OPENROUTER_API_KEY from Script Properties.
- * Returns the key string, or null if not set.
- */
+/** Comma-separated FREE_LLM_API_KEY keys from Script Properties. */
+function getFreeLLMApiKeys() {
+  return parseApiKeys_(PropertiesService.getScriptProperties().getProperty('FREE_LLM_API_KEY'));
+}
+
+/** First FREE_LLM_API_KEY key, or null if not set. */
+function getFreeLLMApiKey() {
+  const keys = getFreeLLMApiKeys();
+  return keys.length ? keys[0] : null;
+}
+
+/** Comma-separated OPENROUTER_API_KEY keys from Script Properties. */
+function getOpenRouterApiKeys() {
+  return parseApiKeys_(PropertiesService.getScriptProperties().getProperty('OPENROUTER_API_KEY'));
+}
+
+/** First OPENROUTER_API_KEY key, or null if not set. */
 function getOpenRouterApiKey() {
-  const raw = PropertiesService.getScriptProperties().getProperty('OPENROUTER_API_KEY');
-  if (!raw) return null;
-  return raw.trim();
+  const keys = getOpenRouterApiKeys();
+  return keys.length ? keys[0] : null;
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -517,39 +523,47 @@ function callGemini(prompt, opts) {
 function callFreeLLM(prompt, opts) {
   opts = opts || {};
   const url = CONFIG.FREE_LLM_API_URL;
-  const apiKey = getFreeLLMApiKey();
+  const apiKeys = getFreeLLMApiKeys();
   const model = CONFIG.FREE_LLM_MODEL;
   const maxTokens = opts.maxTokens || 800;
 
   if (!url) throw new Error('FreeLLMAPI URL not configured');
-  if (!apiKey) throw new Error('FREE_LLM_API_KEY not configured in Script Properties');
+  if (!apiKeys.length) throw new Error('FREE_LLM_API_KEY not configured in Script Properties');
 
-  const response = UrlFetchApp.fetch(url, {
-    method: 'post',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + apiKey,
-    },
-    payload: JSON.stringify({
-      model: model,
-      messages: [{ role: 'user', content: prompt }],
-      max_tokens: maxTokens,
-      temperature: 0.7,
-    }),
-    muteHttpExceptions: true,
-  });
+  let lastError = null;
+  for (const apiKey of apiKeys) {
+    const response = UrlFetchApp.fetch(url, {
+      method: 'post',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + apiKey,
+      },
+      payload: JSON.stringify({
+        model: model,
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: maxTokens,
+        temperature: 0.7,
+      }),
+      muteHttpExceptions: true,
+    });
 
-  const code = response.getResponseCode();
-  const body = response.getContentText();
+    const code = response.getResponseCode();
+    const body = response.getContentText();
 
-  if (code !== 200) {
-    throw new Error('FreeLLMAPI HTTP ' + code + ': ' + body);
+    if (code === 401 || code === 403 || code === 429) {
+      lastError = new Error('FreeLLMAPI HTTP ' + code + ': ' + body);
+      continue;
+    }
+    if (code !== 200) {
+      throw new Error('FreeLLMAPI HTTP ' + code + ': ' + body);
+    }
+
+    const parsed = JSON.parse(body);
+    const text = parsed.choices?.[0]?.message?.content?.trim();
+    if (!text) throw new Error('FreeLLMAPI: empty response');
+    return text;
   }
-
-  const parsed = JSON.parse(body);
-  const text = parsed.choices?.[0]?.message?.content?.trim();
-  if (!text) throw new Error('FreeLLMAPI: empty response');
-  return text;
+  throw lastError || new Error('FreeLLMAPI: all keys failed');
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -564,44 +578,52 @@ function callFreeLLM(prompt, opts) {
  */
 function callOpenRouter(prompt, opts) {
   opts = opts || {};
-  const apiKey = getOpenRouterApiKey();
+  const apiKeys = getOpenRouterApiKeys();
   const model = CONFIG.OPENROUTER_MODEL || 'inclusionai/ling-3.0-flash:free';
   const url = CONFIG.OPENROUTER_API_URL || 'https://openrouter.ai/api/v1/chat/completions';
   const maxTokens = opts.maxTokens || 800;
 
-  if (!apiKey) throw new Error('OPENROUTER_API_KEY not configured in Script Properties');
+  if (!apiKeys.length) throw new Error('OPENROUTER_API_KEY not configured in Script Properties');
 
-  const response = UrlFetchApp.fetch(
-    url,
-    {
-      method: 'post',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + apiKey,
-        'HTTP-Referer': 'https://script.google.com',
-        'X-Title': 'script.google',
-      },
-      payload: JSON.stringify({
-        model: model,
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: maxTokens,
-        temperature: 0.7,
-      }),
-      muteHttpExceptions: true,
+  let lastError = null;
+  for (const apiKey of apiKeys) {
+    const response = UrlFetchApp.fetch(
+      url,
+      {
+        method: 'post',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + apiKey,
+          'HTTP-Referer': 'https://script.google.com',
+          'X-Title': 'script.google',
+        },
+        payload: JSON.stringify({
+          model: model,
+          messages: [{ role: 'user', content: prompt }],
+          max_tokens: maxTokens,
+          temperature: 0.7,
+        }),
+        muteHttpExceptions: true,
+      }
+    );
+
+    const code = response.getResponseCode();
+    const body = response.getContentText();
+
+    if (code === 401 || code === 403 || code === 429) {
+      lastError = new Error('OpenRouter HTTP ' + code + ': ' + body);
+      continue;
     }
-  );
+    if (code !== 200) {
+      throw new Error('OpenRouter HTTP ' + code + ': ' + body);
+    }
 
-  const code = response.getResponseCode();
-  const body = response.getContentText();
-
-  if (code !== 200) {
-    throw new Error('OpenRouter HTTP ' + code + ': ' + body);
+    const parsed = JSON.parse(body);
+    const text = parsed.choices?.[0]?.message?.content?.trim();
+    if (!text) throw new Error('OpenRouter: empty response');
+    return text;
   }
-
-  const parsed = JSON.parse(body);
-  const text = parsed.choices?.[0]?.message?.content?.trim();
-  if (!text) throw new Error('OpenRouter: empty response');
-  return text;
+  throw lastError || new Error('OpenRouter: all keys failed');
 }
 
 // ════════════════════════════════════════════════════════════════════════════
