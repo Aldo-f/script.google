@@ -1,77 +1,73 @@
-# AGENTS.md — Google Apps Script reminders + Gleaner webhook
+# AGENTS.md — Gmail automation monorepo (Apps Script + Gleaner)
 
-**Repo:** Apps Script projects (LabelReminder / FollowUpReminder / AttachmentCleaner) plus the Gleaner FastAPI webhook. **Runtime:** GAS V8 (JS) + Python 3.12. **CI:** `.github/workflows/validate.yml` (GAS syntax/function checks + webhook pytest).
+**Repo:** `/mnt/HDD1/dev/06-apps-script-google` · **Branch:** main · **CI:** `.github/workflows/validate.yml` (GAS checks) + `clasp-sync.yml` (push on main) + `gleaner.yml` (Python tests)
 
-## Projects
+## Repo map
 
-| Project | Purpose | Trigger |
+| Path | What it is | Docs |
 |---|---|---|
-| `LabelReminder/` | Label-based reminder replies (`remind-every/*`) | every 6h |
-| `FollowUpReminder/` | AWV case follow-up digests/escalations | weekly Tue/Thu + daily label sync |
-| `AttachmentCleaner/` | Moves large Gmail attachments to Gleaner, frees Gmail storage | hourly |
-| `attachment-webhook-server/` | Multi-tenant, encrypted attachment store | FastAPI service |
-| `shared/AIProviders.gs` | Gemini → FreeLLMAPI → OpenRouter waterfall | reference copy only — see below; each reminder project deploys its own local `AIProviders.gs` |
+| `LabelReminder/` | GAS: label-based reminders, 6h trigger | [LabelReminder/AGENTS.md](LabelReminder/AGENTS.md) |
+| `FollowUpReminder/` | GAS: AWV dossier follow-up, Tue/Thu triggers | [FollowUpReminder/AGENTS.md](FollowUpReminder/AGENTS.md) |
+| `shared/` | Canonical `AIProviders.gs` waterfall, copied into each project | [shared/AGENTS.md](shared/AGENTS.md) |
+| `Gleaner/` | FastAPI multi-tenant Gmail attachment service | [Gleaner/AGENTS.md](Gleaner/AGENTS.md) |
+| `Gleaner/app/` | Python modules (crypto, storage, auth, sync, …) | [Gleaner/app/AGENTS.md](Gleaner/app/AGENTS.md) |
+| `Gleaner/app/routers/` | HTTP routes + auth surfaces | [Gleaner/app/routers/AGENTS.md](Gleaner/app/routers/AGENTS.md) |
+| `Gleaner/tests/` | pytest + Playwright e2e | [Gleaner/tests/AGENTS.md](Gleaner/tests/AGENTS.md) |
+| `scripts/validate.js` | Local GAS validator (`npm run validate`) | [scripts/AGENTS.md](scripts/AGENTS.md) |
+| `scripts/sync-ai-providers.js` | Copies `shared/AIProviders.gs` into both projects | [scripts/AGENTS.md](scripts/AGENTS.md) |
+| `99_ARCHIVE/` | Frozen AttachmentCleaner + old prototype | [99_ARCHIVE/AGENTS.md](99_ARCHIVE/AGENTS.md) |
+| `.github/workflows/` | CI (GAS validate/push + Gleaner pytest) | — |
 
-## Dev commands
+Tooling state, not product code: `.beads/`, `.omo/`, `.hermes/`, `.codegraph/`, `graphify-out/`.
 
-```bash
-npm run validate                 # local GAS syntax + required functions + CONFIG
-npm run push:label               # clasp push LabelReminder
-npm run push:followup            # clasp push FollowUpReminder
-npm run push:attachment          # clasp push AttachmentCleaner
-npm run test:webhook              # webhook pytest
-# or: cd attachment-webhook-server && python3 -m pytest -q
-```
+## Dev
 
-Tests in the Apps Script projects are run manually in the editor via `runAllTests()`, `runAllAITests()`, `runAllCoreTests()`. Python tests run in CI.
+- `npm run validate` — syntax + required functions + `CONFIG =` + shared/project `AIProviders.gs` parity (`scripts/validate.js`, only LabelReminder + FollowUpReminder)
+- `npm run sync:ai` — copy `shared/AIProviders.gs` into both projects (also runs automatically before `push:label` / `push:followup`)
+- `npm run push:label` / `push:followup` (`clasp push --force` from each project dir)
+- `npm run pull:label` / `pull:followup`
+- `npm run login` / `logout`; `npm run list`
+- `clasp run functionName` / `clasp tail-logs --simplified`
+- **GAS tests:** never run in CI (`if: false`); run manually in the editor via `runAllTests()` / `runAllAITests()` / `runAllCoreTests()` (see per-project docs)
+- **Gleaner:** `cd Gleaner && venv/bin/python -m pytest -q --ignore=tests/e2e` (the populated venv is `venv/`; `.venv/` lacks deps); the same command runs in `.github/workflows/gleaner.yml`. See [Gleaner/tests/AGENTS.md](Gleaner/tests/AGENTS.md).
 
-## Script Properties
+## Setup (Script Properties)
 
-- Reminder projects: `GEMINI_API_KEY`, `FREE_LLM_API_KEY`, `OPENROUTER_API_KEY` (all optional; fallback template when no AI provider is available).
-- AttachmentCleaner:
-  - `WEBHOOK_TOKEN` — per-user Gleaner bearer token (required).
-  - `GLEANER_NOTIFY_EMAIL` — optional owner notification address; defaults to the active Google user.
-  - Never hard-code tokens or keys in `.gs` files.
+`GEMINI_API_KEY` (comma-separated, primary) · `FREE_LLM_API_KEY` (optional) · `OPENROUTER_API_KEY` (optional). Fallback template when all AI providers fail. `setup()` in each `Code.gs` logs missing keys.
 
-## Gleaner webhook security rules
+Gemini models are auto-discovered (`CONFIG.GEMINI_MODEL: 'auto'`): newest stable `gemini-*-flash` first, with Flash-Lite and static fallbacks. Set a concrete id to pin; run `clearGeminiModelCache()` after rotating keys. See [shared/AGENTS.md](shared/AGENTS.md).
 
-- Identity is the bearer token; only `sha256(token)` is stored in `STORAGE_ROOT/users.json`.
-- Tenant = `sha256(user_id)[:32]`; the raw email never appears in a filesystem path.
-- All storage operations go through `app/storage.py` with a `user_id`. Never build a path directly from request input.
-- Archive payloads on PVC (ZIP + `meta.json`) are Fernet-encrypted with `HKDF-SHA256(USER_MASTER_KEY, salt=USER_KEY_SALT, info="<tenant_hash>:v1")` and stored under a fixed `GLEANER-v1:` envelope. No plaintext attachment or archive metadata may be written to `STORAGE_ROOT`. The one plaintext file is the `users.json` registry (`user_id`, `token_sha256`, `created`, `revoked`, `revoked_downloads`; never plaintext tokens). The notification outbox (`notification-outbox.json.enc`) is Fernet-encrypted too, since download ids embed email subjects; a legacy plaintext `notification-outbox.json` is migrated and removed on first load.
-- Downloads use signed capability links (`tenant:download_id:exp`) so a forwarded link works without login; listing, deleting, and revoking require the owner's token/session.
-- The server decrypts. There is no browser-side crypto and no key in a URL fragment.
-- `ADMIN_TOKEN` guards the admin API and `/admin` page; `SIGNING_SECRET` signs links, sessions and CSRF tokens; `USER_MASTER_KEY` loss means total data loss.
+## GAS projects
 
-## AttachmentCleaner behaviour
+- **LabelReminder** — `remind-every/{N}{unit}` (`week/weeks/day/month/year`, NL variants too); replied threads auto-pause to `remind-every/on-hold`; `CONFIG.CREATE_DRAFTS` is `true` by default. Trigger: every 6h.
+- **FollowUpReminder** — labels `FollowUp/Active`, `FollowUp/Closed`, `FollowUp/Escalated`, `FollowUp/{N}`; dossier code from `KM-2026-XXXXX`; escalation after `ESCALATE_AFTER` reminders (default 3). Triggers: digest Tue 08:00, escalation Thu 09:00, label sync daily 06:00 — **not** every 6h.
+- **AttachmentCleaner** — archived under `99_ARCHIVE/AttachmentCleaner`; its time trigger must stay **paused** while Gleaner's Python sync is piloted. Uses the same `bijlagen-verwerkt` label so the two do not double-process mail.
+- All `.gs` files are deployed through each project's `.clasp.json` `filePushOrder`; keep the order when adding files.
 
-- Workflow: upload attachments → rewrite the mail with a short Gleaner note + download link → permanently delete the original (configurable) so Gmail storage is actually reclaimed.
-- `DRY_RUN` is non-mutating: no rewrite, no delete, no upload.
-- Never delete an original unless upload + rewritten-message insert both succeeded.
-- `PERMANENTLY_DELETE_ORIGINAL: true` by default; `TRASH_MESSAGES` is the fallback when permanent deletion is disabled.
-- Idempotency: the webhook payload carries the stable Gmail `messageId` (backend dedupes on it), and per-message upload/completion markers in Script Properties (`CLEANER_ARCHIVE_<messageId>`, pruned to `CONFIG.ARCHIVE_STATE_MAX_ENTRIES`) make retries reuse a recorded upload and stop reprocessing when the original was left in Gmail. The upload list includes inline images and notes them, but the stripper deliberately keeps `Content-Disposition: inline` parts (to preserve HTML rendering) while removing attachment parts — so inline parts may remain in the rewritten mail, already archived. The stripper throws instead of returning the unchanged original when attachment removal cannot be verified.
-- The webhook is the **only** backup path — there is no Drive fallback, no `Rollback.gs`, and no legacy migration script.
+## Gleaner (FastAPI)
 
-## Gleaner web UI
+Multi-tenant Gmail attachment service: Google login, encrypted per-tenant storage, manual Gmail sync that rewrites messages to a download link. Read [Gleaner/AGENTS.md](Gleaner/AGENTS.md) before touching it. Non-negotiables:
 
-- Jinja2 templates live in `attachment-webhook-server/app/templates/`; local assets in `app/static/`. The Dockerfile copies the whole `app/` directory, so both are included.
-- Material Web Components are pinned (`@material/web@2.5.0`) and self-hosted: bundled into `app/static/vendor/material-web.js`, imported by `app/static/js/app.js`; the Material Symbols icon font is subset and self-hosted alongside it. Rebuild with `scripts/build-vendor.mjs` (see `app/static/vendor/README.md`); add new icon names there. Native HTML controls remain as fallbacks if the bundle fails to load. CSP stays `script-src 'self'` — do not reintroduce CDN origins.
-- Pages: `/login` (owner token), `/` (dashboard with search, download, revoke, delete), `/admin` (create/revoke users, rotate tokens, admin sign-in). Download links still go straight to the ZIP.
-- Every state-changing UI form carries a signed CSRF token; session cookies are HttpOnly/SameSite=Lax (Secure unless `SECURE_COOKIES=false`).
-- Jinja2 autoescaping is always on — never mark user-supplied subject/sender as `safe`.
+- Every storage operation goes through `Gleaner/app/storage.py` with a `user_id`; never build a path from request input.
+- Attachment data, refresh tokens and sync settings are Fernet-encrypted (HKDF per tenant); `users.json` holds only user ids plus SHA-256 token hashes. Never write plaintext payloads into `STORAGE_ROOT`, never log tokens.
+- `GmailAuthError` must surface as HTTP 428 (re-auth); `GmailForbidden` as 403.
+- `Gleaner/app/main.py` is composition only; routes live in `Gleaner/app/routers/`.
 
 ## Conventions / anti-patterns
 
-- Do not hard-code API keys or tokens — Script Properties only.
-- `AIProviders.gs` has **no sync mechanism**: clasp pushes each project's *local* copy (`LabelReminder/.clasp.json` / `FollowUpReminder/.clasp.json` list `AIProviders.gs`; the root `.clasp.json` has no `scriptId` and is not a push target, and `scripts/` contains only `validate.js`). Editing `shared/AIProviders.gs` alone changes nothing that deploys. Treat `shared/` as the reference copy: apply every change to all three files (`shared/`, `LabelReminder/`, `FollowUpReminder/`), preserving the intentional per-project differences (e.g. the `X-Title` header), then verify with `diff` that only those differences remain. The copies have already drifted slightly — check before assuming they match.
-- Do not add `doGet`/`doPost` to Apps Script projects — they are time-triggered.
-- Keep `.clasp.json` `filePushOrder` in sync with actual files; the root list used to reference a non-existent `FollowUpReminder/src/` tree.
-- `AttachmentCleaner` helper functions use a trailing `_`; entry points do not. CI checks entry points only.
-- FollowUpReminder docs saying "every 6h" are wrong — it is weekly (Tue/Thu). LabelReminder is every 6h.
-- Apps Script tests are syntax-checked in CI but never executed there.
+- Do NOT hard-code API keys or secrets — Script Properties (GAS) / environment (Gleaner) only. `creds.json` and `.clasprc.json` are local-only.
+- Do NOT add `doGet`/`doPost` to the GAS projects — they are time-triggered.
+- Do NOT edit `AIProviders.gs` in a project without also fixing the copy source — see Pitfalls.
+- Do NOT revive code from `99_ARCHIVE/`; it is reference only.
 
-## Deployment notes (infra repo, not here)
+## Pitfalls
 
-- Secrets come from Kubernetes Secret `gleaner-webhook-secrets`: `USER_MASTER_KEY`, `USER_KEY_SALT`, `SIGNING_SECRET` (≥16 characters), `ADMIN_TOKEN`. `PUBLIC_BASE_URL` is required; `SMTP_HOST`/`SMTP_FROM` are required for real email delivery (empty `SMTP_HOST` = mock/dev mode, no mail sent; `localhost` is a real relay attempt, not mock).
-- PVC `gleaner-webhook-storage` must use `longhorn`; Helm must inject secrets via `envFrom`, not plaintext values.
-- Back up `USER_MASTER_KEY` before enabling real uploads — losing it makes every archive unreadable. There is no key-rotation or legacy-migration tooling; start with a clean store.
+- **`AIProviders.gs` has a single owner now:** edit `shared/AIProviders.gs`, then run `npm run sync:ai` (or any `push:*`, which runs it automatically). `npm run validate` fails if either project copy differs from `shared/`. Do not edit the project copies directly.
+- **Root `.clasp.json` was removed.** It was stale (`FollowUpReminder/src/*` did not exist, `99_ARCHIVE/AttachmentCleaner/*` was included) and no npm script used it. Per-project `.clasp.json` files are the only effective config; CI no longer overwrites them.
+- **`push:attachment` / `pull:attachment` were removed.** `99_ARCHIVE/AttachmentCleaner/` has no `.clasp.json`; the project is reference-only.
+- **`validate.yml` does not check `rewriteWithLlm`** (an old doc claim). CI greps entry-point functions, `CONFIG =`, and runs `scripts/validate.js` (which checks `rewriteProse` and shared/project parity).
+- `LabelReminder/TestIrritation.gs` (0 bytes) was removed from the project and `filePushOrder`; the other `TestIrritation*.gs` files remain.
+- GAS test counts drift: `pytest`-style numbers in older docs are stale. Current Gleaner suite: **81 passed** with `--ignore=tests/e2e`; the 2 e2e tests still error without a running server/Gmail test user (see `Gleaner/tests/AGENTS.md`).
+- FollowUpReminder docs that say "every 6h" are wrong; the actual triggers are weekly Tue/Thu + daily sync. Correct statement lives in `setup()`.
+- `Gleaner/helm/` was removed; the chart is maintained in the external `08-infra-k3s` repo. Do not look for `values.yaml` here.
+- Beads (`bd`) is initialized (`BEADS_DIR=/mnt/HDD1/dev/06-apps-script-google/.beads`, `git config beads.role maintainer`). `bd list --pretty --status open` for the kanban view.

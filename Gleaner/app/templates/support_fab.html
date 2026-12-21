@@ -1,0 +1,41 @@
+<style>
+#supportFab{position:fixed;right:16px;bottom:84px;z-index:50;min-width:56px;min-height:56px;border:none;border-radius:16px;background:#0b57d0;color:#fff;font-size:1rem;padding:0 18px;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.3)}
+@media(min-width:760px){ #supportFab{bottom:24px}}
+#supportDialog{border:none;border-radius:16px;max-width:min(520px,94vw);width:100%;padding:24px}
+#supportDialog::backdrop{background:rgba(0,0,0,.45)}
+#supportDialog label{display:block;font-size:.9rem;margin:12px 0 4px}
+#supportDialog input,#supportDialog select,#supportDialog textarea{width:100%;min-height:44px;padding:10px;border:1px solid #dadce0;border-radius:8px;font-size:1rem;box-sizing:border-box}
+.hp{position:absolute;left:-9999px}
+</style>
+<button id="supportFab" type="button" aria-haspopup="dialog">💬 {% if lang=='en' %}Help{% else %}Hulp{% endif %}</button>
+<dialog id="supportDialog" aria-labelledby="supportTitle">
+  <h2 id="supportTitle">{% if lang=='en' %}Ask for help{% else %}Hulp vragen{% endif %}</h2>
+  <p>{% if lang=='en' %}Your message goes by email to the maker. No live chat; reply usually within a few days (hobby project).{% else %}Je bericht gaat per mail naar de maker. Geen live chat; antwoord meestal binnen enkele dagen (hobbyproject).{% endif %}
+  <a href="/privacy">Privacy</a></p>
+  <form id="supportForm">
+    <label>{% if lang=='en' %}Topic{% else %}Onderwerp{% endif %}
+      <select name="category"><option value="vraag">{% if lang=='en' %}Question{% else %}Vraag{% endif %}</option><option value="bug">Bug</option><option value="toegang">{% if lang=='en' %}Beta access{% else %}Bèta-toegang{% endif %}</option><option value="privacy">Privacy</option></select></label>
+    <label>{% if lang=='en' %}Your email (for the reply){% else %}Je e-mailadres (voor het antwoord){% endif %}
+      <input name="email" type="email" autocomplete="email" value="{{ user_email|default('') }}"></label>
+    <label>{% if lang=='en' %}Message{% else %}Bericht{% endif %}
+      <textarea name="message" rows="5" required minlength="5" maxlength="4000"></textarea></label>
+    <label><input type="checkbox" name="tech_info" style="width:auto;min-height:auto"> {% if lang=='en' %}Include technical info (version, browser — never mail content){% else %}Technische info meesturen (versie, browser — nooit mailinhoud){% endif %}</label>
+    <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <p id="supportResult" aria-live="polite"></p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button type="submit" style="min-height:44px;padding:10px 20px;border:none;border-radius:8px;background:#0b57d0;color:#fff;cursor:pointer">{% if lang=='en' %}Send{% else %}Verstuur{% endif %}</button>
+      <button type="button" id="supportClose" style="min-height:44px;padding:10px 20px;border-radius:8px;cursor:pointer">{% if lang=='en' %}Close{% else %}Sluiten{% endif %}</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function(){var d=document.getElementById('supportDialog'),f=document.getElementById('supportForm'),t=0;
+document.getElementById('supportFab').addEventListener('click',function(){t=Date.now();d.showModal();});
+document.getElementById('supportClose').addEventListener('click',function(){d.close();});
+f.addEventListener('submit',function(e){e.preventDefault();var fd=new FormData(f),r=document.getElementById('supportResult');
+r.textContent='…';
+fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({category:fd.get('category'),email:fd.get('email'),message:fd.get('message'),tech_info:!!fd.get('tech_info'),website:fd.get('website'),started_at:t})})
+.then(function(x){return x.json().then(function(j){if(!x.ok)throw new Error(j.detail||x.status);return j;});})
+.then(function(j){r.textContent='✓ #'+j.ticket_id+' — '+j.message;f.reset();})
+.catch(function(err){r.textContent='✗ '+err.message;});});})();
+</script>

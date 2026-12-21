@@ -1,0 +1,47 @@
+name: Gleaner tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Gleaner/**'
+      - '.github/workflows/gleaner.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Gleaner/**'
+      - '.github/workflows/gleaner.yml'
+
+jobs:
+  pytest:
+    name: pytest (unit + API)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Gleaner
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Gleaner/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m pytest -q --ignore=tests/e2e
+        env:
+          # tests/conftest.py sets these too; the explicit values make a
+          # collection/import error before the fixture fail clearly instead
+          # of silently touching /data.
+          STORAGE_ROOT: ${{ runner.temp }}/gleaner-storage
+          USER_MASTER_KEY: ${{ secrets.GLEANER_TEST_MASTER_KEY || 'abababababababababababababababababababababababababababababababab' }}
+          USER_KEY_SALT: test-salt
+          SIGNING_SECRET: test-signing-secret
+          ADMIN_TOKEN: admin-secret
+          SMTP_HOST: localhost

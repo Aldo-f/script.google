@@ -35,7 +35,9 @@ const CONFIG = {
   LOG_FILE:      'LabelReminder.log',  // Log file in ~/dev/06-apps-script-google/logs/
 
   // AI Providers — waterfall: Gemini → FreeLLMAPI → OpenRouter → fallback template
-  GEMINI_MODEL:       'gemini-2.5-flash',  // Latest free Gemini model
+  GEMINI_MODEL:       'auto',  // Newest usable gemini-*-flash; set a concrete id to pin
+  GEMINI_PREFER:      'flash',  // 'flash' or 'flash-lite' when versions tie
+  GEMINI_MODEL_CACHE_HOURS: 24,  // How long a discovered model list is reused
   FREE_LLM_API_URL:   'https://freellm.aldof.duckdns.org/v1/chat/completions',
   FREE_LLM_MODEL:     'auto',  // Uses latest available free model
   OPENROUTER_API_URL: 'https://openrouter.ai/api/v1/chat/completions',

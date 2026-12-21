@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 
-const PROJECTS = ['LabelReminder', 'FollowUpReminder', 'AttachmentCleaner'];
+const PROJECTS = ['LabelReminder', 'FollowUpReminder'];
 
 // Shared functions deployed to both projects via shared/AIProviders.gs
 const SHARED_FUNCTIONS = [
@@ -26,10 +26,6 @@ const REQUIRED_FUNCTIONS = {
     'buildFallbackDigest', 'buildGroupedOverview', 'buildEscalationBody',
     'extractMailContext', 'extractLocation', 'extractComplaint', 'extractTicketCode',
     'hasReply', 'hasCrossThreadReply', 'getLabeledThreadIds', 'daysAgo', 'formatDate'
-  ],
-  AttachmentCleaner: [
-    'processAttachments', 'dryRun', 'previewAttachments',
-    'uploadMessageAttachments_', 'stripAttachmentsFromRaw_'
   ],
 };
 
@@ -100,6 +96,25 @@ function main() {
   } catch (err) {
     console.error(`  ❌ Could not read shared/: ${err.message}`);
     allOk = false;
+  }
+
+  // 1b. Project copies of AIProviders.gs must match shared/ exactly.
+  const sharedProviders = join(process.cwd(), 'shared', 'AIProviders.gs');
+  console.log('\n🔗 Checking generated AIProviders.gs copies...');
+  for (const project of PROJECTS) {
+    const localPath = join(process.cwd(), project, 'AIProviders.gs');
+    try {
+      const same = readFileSync(localPath, 'utf8') === readFileSync(sharedProviders, 'utf8');
+      if (same) {
+        console.log(`  ✅ ${project}/AIProviders.gs matches shared/`);
+      } else {
+        console.error(`  ❌ ${project}/AIProviders.gs differs from shared/ — run: node scripts/sync-ai-providers.js`);
+        allOk = false;
+      }
+    } catch (err) {
+      console.error(`  ❌ Could not compare ${project}/AIProviders.gs: ${err.message}`);
+      allOk = false;
+    }
   }
 
   // 2. Validate each project

@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gleaner — {% if lang=='en' %}free up space in Gmail{% else %}ruimte vrijmaken in Gmail{% endif %}</title>
+<meta name="description" content="{% if lang=='en' %}Gleaner archives large Gmail attachments safely; your mail stays fully readable with a download link.{% else %}Gleaner archiveert grote Gmail-bijlagen veilig; je mail blijft volledig leesbaar met een downloadlink.{% endif %}">
+<script type="module" src="/static/vendor/material-web.js"></script>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;margin:0;color:#202124;line-height:1.6;background:#fff}
+.wrap{max-width:880px;margin:0 auto;padding:20px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.3rem}
+.logo svg{width:40px;height:40px}
+h1{font-size:clamp(1.7rem,6vw,2.6rem);line-height:1.2;margin:28px 0 12px}
+.lead{font-size:1.15rem;color:#444746}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin:24px 0}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:12px 22px;border-radius:24px;background:#0b57d0;color:#fff;text-decoration:none;font-weight:600;border:none;cursor:pointer;font-size:1rem}
+.btn.secondary{background:#e8f0fe;color:#0b57d0}
+.card{background:#f8f9fa;border-radius:16px;padding:20px;margin:16px 0}
+.grid{display:grid;gap:16px}@media(min-width:700px){.grid{grid-template-columns:1fr 1fr}}
+.before{border-left:5px solid #ea4335}.after{border-left:5px solid #34a853}
+.mail{background:#fff;border:1px solid #dadce0;border-radius:12px;padding:16px;font-size:.95rem}
+.att{background:#fef7e0;border-radius:8px;padding:8px 12px;margin-top:10px}
+.note{color:#5f6368;font-size:.9rem;margin-top:10px;border-top:1px dashed #dadce0;padding-top:8px}
+ol.steps{font-size:1.05rem}ol.steps li{margin:10px 0}
+input,select{min-height:48px;padding:10px;border:1px solid #dadce0;border-radius:8px;font-size:1rem;width:100%;margin:6px 0 12px}
+footer{color:#5f6368;font-size:.9rem;margin:40px 0 90px}
+details{margin:10px 0}summary{cursor:pointer;font-weight:600;min-height:44px}
+:focus-visible{outline:3px solid #0b57d0;outline-offset:2px}
+.hp{position:absolute;left:-9999px}
+</style>
+</head>
+<body><div class="wrap">
+<header>
+  <div class="logo"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="10" width="40" height="28" rx="6" fill="#e8f0fe"/><path d="M6 14l18 13L42 14" stroke="#0b57d0" stroke-width="3" fill="none"/><circle cx="38" cy="36" r="8" fill="#34a853"/><path d="M34.5 36l2.5 2.5 4.5-5" stroke="#fff" stroke-width="2.5" fill="none"/></svg>Gleaner</div>
+  <nav><a href="/?lang=nl">NL</a> · <a href="/?lang=en">EN</a> · <a href="/login">{% if lang=='en' %}Sign in{% else %}Inloggen{% endif %}</a></nav>
+</header>
+
+{% if lang=='en' %}
+<h1>Gmail full? Archive the big attachments, keep every mail.</h1>
+<p class="lead">Gleaner frees up space in your Gmail by safely archiving large attachments — your mail stays fully readable, with a download link at the bottom instead of the attachment. Nothing is re-sent to anyone.</p>
+<div class="cta"><a class="btn" href="/demo?lang=en">See how much you could free up</a><a class="btn secondary" href="#waitlist">Request beta access</a></div>
+{% else %}
+<h1>Gmail vol? Archiveer de grote bijlagen, behoud elke mail.</h1>
+<p class="lead">Gleaner maakt ruimte vrij in je Gmail door grote bijlagen veilig te archiveren — je mail blijft volledig leesbaar, met een downloadlink onderaan in plaats van de bijlage. Er wordt niets opnieuw verstuurd naar iemand.</p>
+<div class="cta"><a class="btn" href="/demo">Bekijk eerst hoeveel je kan vrijmaken</a><a class="btn secondary" href="#waitlist">Vraag bèta-toegang aan</a></div>
+{% endif %}
+
+<section class="grid" aria-label="{% if lang=='en' %}Before and after{% else %}Voor en na{% endif %}">
+  <div class="card before"><h2>{% if lang=='en' %}Before{% else %}Voor{% endif %}</h2>
+    <div class="mail"><strong>{% if lang=='en' %}Photos from the trip{% else %}Foto's van de reis{% endif %}</strong><br>
+    <span class="note">12 {% if lang=='en' %}March{% else %}maart{% endif %} 2019 · {% if lang=='en' %}from{% else %}van{% endif %} mama@example.com</span>
+    <p>{% if lang=='en' %}Hi! Attached are all the photos from last weekend. The sunset ones are my favourites.{% else %}Dag! In bijlage alle foto's van vorig weekend. Die van de zonsondergang zijn mijn favorieten.{% endif %}</p>
+    <div class="att">📎 fotos-weekend.zip · 18,4 MB</div></div></div>
+  <div class="card after"><h2>{% if lang=='en' %}After Gleaner{% else %}Na Gleaner{% endif %}</h2>
+    <div class="mail"><strong>{% if lang=='en' %}Photos from the trip{% else %}Foto's van de reis{% endif %}</strong><br>
+    <span class="note">12 {% if lang=='en' %}March{% else %}maart{% endif %} 2019 · {% if lang=='en' %}from{% else %}van{% endif %} mama@example.com</span>
+    <p>{% if lang=='en' %}Hi! Attached are all the photos from last weekend. The sunset ones are my favourites.{% else %}Dag! In bijlage alle foto's van vorig weekend. Die van de zonsondergang zijn mijn favorieten.{% endif %}</p>
+    <p class="note">— {% if lang=='en' %}Attachments were moved to Gleaner (1 file, 18.4 MB).{% else %}Bijlagen zijn verplaatst naar Gleaner (1 bestand, 18,4 MB).{% endif %} <a href="/demo">{% if lang=='en' %}Download them here{% else %}Download ze hier{% endif %}</a>.</p></div></div>
+</section>
+<p>{% if lang=='en' %}Same text, same date, same thread — only the heavy attachment moved to encrypted storage. Undo any time.{% else %}Zelfde tekst, zelfde datum, zelfde gesprek — alleen de zware bijlage verhuisde naar versleutelde opslag. Altijd terug te zetten.{% endif %}</p>
+
+<h2>{% if lang=='en' %}How it works{% else %}Hoe het werkt{% endif %}</h2>
+<ol class="steps">
+{% if lang=='en' %}
+<li><strong>Sign in with Google</strong> — access to your own mailbox only, revocable any time.</li>
+<li><strong>Pick a period or “free up 5 GB”</strong> and review the dry-run list first. Nothing happens yet. Starred/important mail is never touched.</li>
+<li><strong>Confirm.</strong> Attachments go to encrypted storage, the mail gets a download link, the original stays 30 days in Gmail trash, and undo restores everything.</li>
+{% else %}
+<li><strong>Log in met Google</strong> — alleen toegang tot je eigen mailbox, altijd intrekbaar.</li>
+<li><strong>Kies een periode of “maak 5 GB vrij”</strong> en bekijk eerst de droge lijst. Er gebeurt nog niets. Mail met ster/important wordt nooit aangeraakt.</li>
+<li><strong>Bevestig.</strong> Bijlagen gaan naar versleutelde opslag, de mail krijgt een downloadlink, het origineel blijft 30 dagen in de Gmail-prullenbak en undo zet alles terug.</li>
+{% endif %}
+</ol>
+
+<div class="card">
+<h2>{% if lang=='en' %}Safety &amp; privacy, concretely{% else %}Veiligheid &amp; privacy, concreet{% endif %}</h2>
+<ul>
+{% if lang=='en' %}
+<li>Full original mail kept encrypted per user; export and delete your account in the app.</li>
+<li>No content indexing, no analytics, no trackers, no training on your mail.</li>
+<li>Download links are revocable and can be login-only.</li>
+<li><strong>Honest beta note:</strong> Gleaner is in closed beta (Google Testing mode). Google shows an “unverified app” screen and access expires after 7 days, so you sign in again weekly. Free, hobby project, best effort.</li>
+{% else %}
+<li>Volledige originele mail versleuteld bewaard per gebruiker; exporteren en account verwijderen kan in de app.</li>
+<li>Geen inhoudsindexering, geen analytics, geen trackers, geen training op je mail.</li>
+<li>Downloadlinks zijn intrekbaar en kunnen alleen-voor-ingelogd zijn.</li>
+<li><strong>Eerlijke bèta-notitie:</strong> Gleaner is in gesloten bèta (Google Testing-modus). Google toont een “unverified app”-scherm en toegang vervalt na 7 dagen, dus je logt wekelijks opnieuw in. Gratis, hobbyproject, best effort.</li>
+{% endif %}
+</ul>
+<p><a href="/privacy">Privacy</a> · <a href="/terms">{% if lang=='en' %}Terms{% else %}Voorwaarden{% endif %}</a> · <a href="/status">Status</a></p>
+</div>
+
+<h2>FAQ</h2>
+<details><summary>{% if lang=='en' %}Is anything re-sent to the original recipients?{% else %}Wordt er iets opnieuw verstuurd naar de oorspronkelijke ontvangers?{% endif %}</summary>
+<p>{% if lang=='en' %}No. The rewritten copy lives only in your own mailbox, with the original date. The one summary goes only to you.{% else %}Nee. De aangepaste kopie staat alleen in je eigen mailbox, met de oorspronkelijke datum. De ene samenvatting gaat alleen naar jou.{% endif %}</p></details>
+<details><summary>{% if lang=='en' %}Can I undo it?{% else %}Kan ik terug?{% endif %}</summary>
+<p>{% if lang=='en' %}Yes — per mail, from the attachment library, as long as the archive is kept.{% else %}Ja — per mail, vanuit de bijlagenbibliotheek, zolang het archief bewaard blijft.{% endif %}</p></details>
+<details><summary>{% if lang=='en' %}What access do you ask, and why?{% else %}Welke toegang vraag je en waarom?{% endif %}</summary>
+<p>{% if lang=='en' %}Google’s <code>gmail.modify</code>: read mails with large attachments, insert the smaller copy, trash the original. Revoke any time at myaccount.google.com.{% else %}Google's <code>gmail.modify</code>: mails met grote bijlagen lezen, de kleinere kopie invoegen, het origineel naar de prullenbak. Altijd intrekbaar via myaccount.google.com.{% endif %}</p></details>
+<details><summary>{% if lang=='en' %}What if Gleaner stops?{% else %}Wat als Gleaner stopt?{% endif %}</summary>
+<p>{% if lang=='en' %}Export everything (including original .eml files) and undo before you leave. A self-hosted version is the planned durable form.{% else %}Exporteer alles (inclusief originele .eml-bestanden) en zet terug vóór je vertrekt. Een self-hosted versie is de geplande duurzame vorm.{% endif %}</p></details>
+<details><summary>{% if lang=='en' %}What does it cost?{% else %}Wat kost het?{% endif %}</summary>
+<p>{% if lang=='en' %}The beta is free.{% else %}De bèta is gratis.{% endif %}</p></details>
+
+<section class="card" id="waitlist">
+<h2>{% if lang=='en' %}Request beta access{% else %}Vraag bèta-toegang aan{% endif %}</h2>
+<p>{% if lang=='en' %}Invitations go out in small waves, starting with people I know. Only your email is stored (encrypted).{% else %}Uitnodigingen gaan in kleine golven, eerst naar mensen die ik ken. Alleen je e-mailadres wordt bewaard (versleuteld).{% endif %}</p>
+<form id="waitlistForm">
+<label>{% if lang=='en' %}Email{% else %}E-mailadres{% endif %}<input name="email" type="email" required autocomplete="email"></label>
+<label>{% if lang=='en' %}How full is your Gmail?{% else %}Hoe vol is je Gmail?{% endif %}
+<select name="gmail_full"><option value="">{% if lang=='en' %}Prefer not to say{% else %}Zeg ik liever niet{% endif %}</option><option>50-80%</option><option>80-95%</option><option>95-100%</option><option>{% if lang=='en' %}Already full{% else %}Al vol{% endif %}</option></select></label>
+<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<button class="btn" type="submit">{% if lang=='en' %}Join the waitlist{% else %}Zet mij op de wachtlijst{% endif %}</button>
+<p id="waitlistResult" aria-live="polite"></p>
+</form>
+</section>
+
+<footer>Gleaner {{ version }} · build {{ build }} · <a href="/privacy">Privacy</a> · <a href="/terms">{% if lang=='en' %}Terms{% else %}Voorwaarden{% endif %}</a> · <a href="/status">Status</a> · <a href="/demo">Demo</a></footer>
+</div>
+<script>
+document.getElementById('waitlistForm').addEventListener('submit',function(e){e.preventDefault();var fd=new FormData(e.target),r=document.getElementById('waitlistResult');r.textContent='…';
+fetch('/api/waitlist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:fd.get('email'),gmail_full:fd.get('gmail_full'),website:fd.get('website'),lang:'{{ lang }}'})})
+.then(function(x){return x.json().then(function(j){if(!x.ok)throw new Error(j.detail||x.status);return j;});})
+.then(function(j){r.textContent='✓ '+j.message;e.target.reset();})
+.catch(function(err){r.textContent='✗ '+err.message;});});
+</script>
+{% include "support_fab.html" %}
+</body></html>

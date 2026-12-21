@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block title %}Job Logs - Gleaner{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h2>Job Logs</h2>
+            <a href="/" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left me-1"></i>Back to Dashboard
+            </a>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-body">
+                {% if job_logs %}
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Started</th>
+                                    <th>Completed</th>
+                                    <th>Status</th>
+                                    <th>Message</th>
+                                    <th>Details</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for log in job_logs %}
+                                <tr>
+                                    <td>{{ log.started_at.strftime('%Y-%m-%d %H:%M:%S') if log.started_at else 'N/A' }}</td>
+                                    <td>{{ log.completed_at.strftime('%Y-%m-%d %H:%M:%S') if log.completed_at else 'Running...' }}</td>
+                                    <td>
+                                        <span class="badge bg-{{ 'success' if log.status == 'completed' else 'danger' if log.status == 'failed' else 'warning' }} status-badge">
+                                            {{ log.status }}
+                                        </span>
+                                    </td>
+                                    <td>{{ log.message }}</td>
+                                    <td>
+                                        {% if log.details_json %}
+                                            <div class="log-entry">
+                                                {% for k, v in log.details_json.items() %}
+                                                    <div>{{ k }}: {{ v }}</div>
+                                                {% endfor %}
+                                            </div>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <p class="text-center text-muted py-4">No job logs found.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

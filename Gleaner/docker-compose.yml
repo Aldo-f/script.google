@@ -1,0 +1,19 @@
+services:
+  gleaner:
+    build: .
+    container_name: gleaner
+    env_file: .env
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - STORAGE_ROOT=/data/gmail-attachments
+    volumes:
+      - ./data:/data/gmail-attachments
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

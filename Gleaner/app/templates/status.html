@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Status — Gleaner</title>
+<style>body{font-family:system-ui,sans-serif;margin:24px auto;max-width:760px;padding:0 20px;line-height:1.6;color:#202124}.ok{color:#137333;font-weight:700}</style>
+</head><body>
+<p><a href="/?lang={{ lang }}">← Gleaner</a></p>
+<h1>Status</h1>
+<p class="ok">● {% if lang=='en' %}Gleaner is up{% else %}Gleaner is online{% endif %}</p>
+<ul>
+<li>{% if lang=='en' %}Version{% else %}Versie{% endif %} {{ version }} · build {{ build }}</li>
+<li>{% if lang=='en' %}Closed beta on a home server — it can occasionally be offline. Your archived mail stays in your own Gmail either way.{% else %}Gesloten bèta op een thuisserver — kan af en toe offline zijn. Je gearchiveerde mail blijft hoe dan ook in je eigen Gmail staan.{% endif %}</li>
+<li>{% if lang=='en' %}Known limits: Google Testing mode (re-login weekly), invitations in waves, per-account storage quota.{% else %}Bekende limieten: Google Testing-modus (wekelijks opnieuw inloggen), uitnodigingen in golven, opslagquota per account.{% endif %}</li>
+</ul>
+<p><a href="/health">/health</a> · <a href="/privacy">Privacy</a> · <a href="/terms">{% if lang=='en' %}Terms{% else %}Voorwaarden{% endif %}</a></p>
+{% include "support_fab.html" %}
+</body></html>

@@ -1,5 +1,4 @@
-name: Validate
-
+name: Validate Google Apps Script
 on:
   push:
     branches: [main]
@@ -19,8 +18,14 @@ jobs:
         with:
           node-version: 'lts/*'
 
+      - name: Sync shared AIProviders.gs into projects
+        run: node scripts/sync-ai-providers.js
+
       - name: Install clasp (Apps Script CLI)
         run: npm install -g @google/clasp
+
+      - name: Run local validator
+        run: node scripts/validate.js
 
       - name: Validate syntax (Node.js parse)
         run: |
@@ -59,29 +64,6 @@ jobs:
           done
           echo "✅ FollowUpReminder: all required functions present"
 
-          # Shared AI provider functions: clasp pushes each reminder
-          # project's LOCAL AIProviders.gs (see LabelReminder/.clasp.json and
-          # FollowUpReminder/.clasp.json), so check both local copies — not
-          # just shared/AIProviders.gs, which is never deployed by itself.
-          for fn in "getGeminiApiKeys" "getFreeLLMApiKey" "getOpenRouterApiKey" "callGemini" "callFreeLLM" "callOpenRouter" "callAI"; do
-            for file in "shared/AIProviders.gs" "LabelReminder/AIProviders.gs" "FollowUpReminder/AIProviders.gs"; do
-              if ! grep -q "function $fn" "$file"; then
-                echo "❌ Missing shared function: $fn in $file"
-                exit 1
-              fi
-            done
-          done
-          echo "✅ Shared AI provider functions present in shared/ and both project copies"
-
-          # AttachmentCleaner required functions (entry points + helpers)
-          for fn in "processAttachments" "dryRun" "previewAttachments" "uploadMessageAttachments_" "stripAttachmentsFromRaw_"; do
-            if ! grep -r "function $fn" AttachmentCleaner/ --include="*.gs"; then
-              echo "❌ Missing function: $fn in AttachmentCleaner"
-              exit 1
-            fi
-          done
-          echo "✅ AttachmentCleaner: all required functions present"
-
       - name: Verify CONFIG objects
         run: |
           echo "Checking CONFIG objects..."
@@ -93,14 +75,7 @@ jobs:
             echo "❌ FollowUpReminder: missing CONFIG"
             exit 1
           fi
-          if ! grep -q "CONFIG =" AttachmentCleaner/Code.gs; then
-            echo "❌ AttachmentCleaner: missing CONFIG"
-            exit 1
-          fi
           echo "✅ CONFIG objects present"
-
-      - name: Run npm run validate
-        run: npm run validate
 
       - name: Check for hardcoded secrets (basic scan)
         run: |
@@ -128,35 +103,3 @@ jobs:
         env:
           CLASP_CREDENTIALS: ${{ secrets.CLASP_CREDENTIALS }}
           CLASP_TEST_PROJECT_ID: ${{ secrets.CLASP_TEST_PROJECT_ID }}
-
-  webhook-tests:
-    name: Test Gleaner webhook (Python)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: attachment-webhook-server
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: attachment-webhook-server/requirements-dev.txt
-
-      - name: Install dependencies
-        run: pip install -r requirements-dev.txt
-
-      - name: Run pytest
-        env:
-          STORAGE_ROOT: /tmp/gleaner-webhook-tests
-          USER_MASTER_KEY: 6162636465666768696a6b6c6d6e6f707172737475767778797a3031
-          USER_KEY_SALT: ci-salt
-          SIGNING_SECRET: ci-signing-secret
-          ADMIN_TOKEN: ci-admin-token
-          PUBLIC_BASE_URL: http://localhost:8000
-          SMTP_HOST: ''
-          SMTP_FROM: ci@example.com
-        run: python3 -m pytest -q
