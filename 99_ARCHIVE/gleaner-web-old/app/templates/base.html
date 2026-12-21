@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1a73e8">
+  <meta name="description" content="Gleaner — archived Gmail attachments, stored securely.">
+  <title>{{ page_title or 'Gleaner' }}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  {# app.js reveals icons once the icon font loads (see .material-symbols-outlined
+     in app.css); without JS there is no gatekeeper, so show them directly. #}
+  <script type="module" src="/static/js/app.js"></script>
+</head>
+<body>
+  {% block content %}{% endblock %}
+</body>
+</html>
