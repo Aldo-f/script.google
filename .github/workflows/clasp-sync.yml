@@ -1,9 +1,3 @@
-# TEMPORARILY DISABLED 2026-12-16 (gh workflow disable): clasp push fails
-# with "Requested entity was not found" - CLASP_CREDENTIALS (2026-08) likely
-# expired/revoked or script not visible to that account. Re-enable after:
-#   clasp login  (locally, as the script owner)
-#   gh secret set CLASP_CREDENTIALS < ~/.clasprc.json
-#   gh workflow enable clasp-sync.yml --repo Aldo-f/script.google
 name: Sync to Google Apps Script
 
 on:
